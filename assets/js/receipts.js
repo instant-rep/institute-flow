@@ -104,7 +104,33 @@ async function emailReceipt(id, receipt, btn) {
   } catch (e) { receiptMsg(e.message === 'load' ? 'Could not create the PDF. Check your internet connection.' : e.message); }
   finally { btn.disabled = false; btn.textContent = 'Send'; }
 }
+// WhatsApp: on phones the PDF itself is shared (pick WhatsApp, then the student).
+// Where a browser can't share files, the PDF downloads and WhatsApp opens with the receipt as text.
+function receiptText(s, p, balAfter) {
+  const b = branchById(payAt(s, p)) || {};
+  return `Dear ${s.name},\n\nWe have received ${fmt(p.amount)} (${p.mode}) on ${showDate(p.date)} towards your ${s.course} fee.`
+    + `\nReceipt no.: ${p.receipt}\nBalance after this payment: ${fmt(balAfter)}\n\nThank you.\n${COMPANY.name}${b.name ? ' ' + b.name : ''}`;
+}
+async function whatsappReceipt(id, receipt, btn) {
+  const {s, p, balAfter} = receiptData(id, receipt), text = receiptText(s, p, balAfter);
+  receiptMsg('', true);
+  let doc, name;
+  btn.disabled = true;
+  try { ({doc, name} = await receiptPdf(id, receipt)); }
+  catch (e) { receiptMsg('Could not create the PDF. Check your internet connection and try again.'); return; }
+  finally { btn.disabled = false; }
+  const file = new File([doc.output('blob')], name, {type: 'application/pdf'});
+  if (navigator.canShare && navigator.canShare({files: [file]})) {
+    try { await navigator.share({files: [file], text}); return; }
+    catch (e) { if (e.name === 'AbortError') return; }  // cancelled, or sharing failed: fall back below
+  }
+  doc.save(name);
+  const ph = waPhone(s.phone);
+  window.open('https://wa.me/' + ph + '?text=' + encodeURIComponent(text), '_blank', 'noopener');
+  receiptMsg('The receipt PDF has downloaded. Attach it in the WhatsApp chat that opened' + (ph ? '' : ' (pick the student there)') + '.', true);
+}
 function receiptModal(id, receipt, justSaved) {
+  loadPdfLib().catch(() => {});  // ready before a tap, so phones allow sharing the file
   const {s, p} = receiptData(id, receipt);
   closeModal();
   const m = document.createElement('div');
@@ -118,6 +144,7 @@ function receiptModal(id, receipt, justSaved) {
     <div class="rbtns">
       <button onclick="downloadReceipt('${s.id}','${p.receipt}',this)">Download PDF</button>
       <button onclick="printReceipt('${s.id}','${p.receipt}',this)">Print</button>
+      <button class="wa" style="grid-column:1/-1" onclick="whatsappReceipt('${s.id}','${p.receipt}',this)">${WA_ICON}Send on WhatsApp</button>
     </div>
     <div class="f"><label>Email receipt to</label>
       <div style="display:flex;gap:8px"><input id="rto" type="email" placeholder="student@gmail.com" value="${esc(s.email || '')}">
