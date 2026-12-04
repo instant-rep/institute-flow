@@ -1,11 +1,26 @@
 // PDF exports made in the browser with jsPDF.
 // ---------- PDF export (made in the browser with jsPDF) ----------
-const COMPANY = {
+// Company details printed on receipts and reports. The owner changes them in Settings > Company;
+// these are only the starting values (the live app loads the saved ones).
+const COMPANY_START = {
   name: 'SEEYAM',
   tagline: 'IT training, certification and placement',
   address: 'First floor, Neela Arcade, No. 7, 200 Feet Radial Rd, Thoraipakkam, Chennai, Tamil Nadu 600097',
-  gst: '19AARFT5704B1Z2'
+  gstin: '19AARFT5704B1Z2'
 };
+let COMPANY = {...COMPANY_START, gst: COMPANY_START.gstin};
+function applyCompany(c) {
+  if (c && c.name && c.gstin) COMPANY = {name: c.name, tagline: c.tagline || '', address: c.address || '', gst: c.gstin};
+}
+// GSTIN: 2-digit state code, 10-character PAN, entity number, Z, check character.
+const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+const cleanGstin = v => String(v || '').replace(/\s/g, '').toUpperCase();
+// A branch's own GSTIN, else the company's.
+const branchGst = id => ((branchById(id) || {}).gstin) || COMPANY.gst;
+// A receipt keeps the GSTIN it was issued with, so later changes never alter it.
+const receiptGst = (s, p) => p.gstin || branchGst(payAt(s, p));
+// Reports: the picked branch's GSTIN, or the company's for all branches.
+const reportGst = () => curBranch ? branchGst(curBranch) : COMPANY.gst;
 const PDF_LIBS = ['https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js',
                   'https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js'];
 let pdfReady = null;
@@ -20,7 +35,7 @@ function loadPdfLib() {
 const rs = n => (Number(n) < 0 ? '-Rs. ' : 'Rs. ') + Math.abs(Number(n)).toLocaleString('en-IN');
 const BRAND_ORANGE = [245, 99, 0], INK = [15, 27, 45], MUTED = [102, 114, 139];
 
-function pdfHeader(doc, title, sub, address) {
+function pdfHeader(doc, title, sub, address, gst) {
   const W = doc.internal.pageSize.getWidth(), M = 14;
   doc.addImage(LION, 'PNG', M, 12, 20, 20);
   doc.setFont('helvetica', 'bold'); doc.setFontSize(17); doc.setTextColor(...BRAND_ORANGE);
@@ -30,7 +45,7 @@ function pdfHeader(doc, title, sub, address) {
   const addr = doc.splitTextToSize(address || COMPANY.address, 100);
   doc.setTextColor(...INK); doc.text(addr, M + 25, 27.5);
   const y = 27.5 + addr.length * 3.6;
-  doc.setFont('helvetica', 'bold'); doc.text('GSTIN: ' + COMPANY.gst, M + 25, y);
+  doc.setFont('helvetica', 'bold'); doc.text('GSTIN: ' + (gst || reportGst()), M + 25, y);
   doc.setFontSize(13); doc.text(title, W - M, 18.5, {align: 'right'});
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...MUTED);
   const now = new Date();
@@ -40,12 +55,12 @@ function pdfHeader(doc, title, sub, address) {
   doc.setTextColor(...INK);
   return y + 11;
 }
-function pdfFooters(doc, what) {
+function pdfFooters(doc, what, gst) {
   const n = doc.internal.getNumberOfPages(), W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
   for (let i = 1; i <= n; i++) {
     doc.setPage(i); doc.setFontSize(7.5); doc.setTextColor(...MUTED);
     doc.setDrawColor(228, 232, 240); doc.setLineWidth(0.2); doc.line(14, H - 13, W - 14, H - 13);
-    doc.text(COMPANY.name + '  |  GSTIN ' + COMPANY.gst + '  |  This is a computer-generated ' + (what || 'report') + '.', 14, H - 8.5);
+    doc.text(COMPANY.name + '  |  GSTIN ' + (gst || reportGst()) + '  |  This is a computer-generated ' + (what || 'report') + '.', 14, H - 8.5);
     doc.text('Page ' + i + ' of ' + n, W - 14, H - 8.5, {align: 'right'});
   }
 }
@@ -103,7 +118,7 @@ function exportReportPdf() {
 function exportStudentPdf(id) {
   const s = db.students.find(x => x.id === id), nd = nextDue(s), bal = balanceOf(s), left = s.status === 'Left';
   withPdf(doc => {
-    let y = pdfHeader(doc, 'Student fee report', s.id + '  |  ' + s.course);
+    let y = pdfHeader(doc, 'Student fee report', s.id + '  |  ' + s.course, null, branchGst(s.branch));
     doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.text(s.name, 14, y + 1);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...MUTED);
     const info = [s.id, s.phone, s.email, (s.joined > today() ? 'Joins ' : 'Joined ') + showDate(s.joined), bName(s) ? 'Branch: ' + bName(s) : '', 'Status: ' + s.status].filter(Boolean).join('   |   ');
@@ -138,7 +153,7 @@ function exportStudentPdf(id) {
       didParseCell: d => { if (d.column.index === 4) d.cell.styles.halign = 'right';
         const h = d.section === 'body' && hist[d.row.index];
         if (h && (h.f || h.p.cancelled)) d.cell.styles.textColor = h.f ? RED : [150, 150, 150]; }});
-    pdfFooters(doc);
+    pdfFooters(doc, 'report', branchGst(s.branch));
     doc.save('Seeyam-' + s.id + '-' + s.name.replace(/[^A-Za-z0-9]+/g, '-') + '.pdf');
   });
 }

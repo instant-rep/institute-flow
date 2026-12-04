@@ -11,12 +11,25 @@ create table profiles (
 );
 
 -- Branches of the institute. The code is used in receipt numbers (e.g. THR-1001).
+-- Company name, address and default GSTIN for receipts and reports (one row; owner edits in Settings).
+create table company_settings (
+  id         int primary key default 1 check (id = 1),
+  name       text not null default 'SEEYAM',
+  tagline    text not null default 'IT training, certification and placement',
+  address    text not null default 'First floor, Neela Arcade, No. 7, 200 Feet Radial Rd, Thoraipakkam, Chennai, Tamil Nadu 600097',
+  gstin      text not null default '19AARFT5704B1Z2',
+  updated_at timestamptz not null default now(),
+  updated_by uuid references profiles(id)
+);
+insert into company_settings (id) values (1);
+
 create table branches (
   id         bigint generated always as identity primary key,
   name       text not null unique,
   code       text not null unique check (code ~ '^[A-Z]{2,5}$'),
   address    text,
   phone      text,
+  gstin      text,  -- empty: the company GSTIN is used
   active     boolean not null default true,
   next_receipt int not null default 1001,  -- this branch's next receipt number
   created_at timestamptz not null default now()
@@ -125,6 +138,7 @@ create table payments (
   cancelled_at  timestamptz,                     -- a wrong payment is cancelled, never deleted
   cancelled_by  uuid references profiles(id),
   cancel_reason text,
+  gstin         text,                            -- GSTIN printed on this receipt, saved when it was issued
   created_at    timestamptz not null default now()
 );
 
@@ -225,6 +239,7 @@ alter table student_transfers enable row level security;
 alter table trainers     enable row level security;
 alter table batches      enable row level security;
 alter table refunds      enable row level security;
+alter table company_settings enable row level security;
 
 revoke all on all tables    in schema public from anon, authenticated;
 revoke all on all sequences in schema public from anon, authenticated;

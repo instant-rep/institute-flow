@@ -11,7 +11,7 @@ from backend.config import pool
 router = APIRouter()
 
 # Parents before children, so a restore can load them in this order.
-TABLES = ("profiles", "branches", "user_branches", "courses", "trainers", "batches", "students",
+TABLES = ("company_settings", "profiles", "branches", "user_branches", "courses", "trainers", "batches", "students",
           "enrollments", "fee_schedule", "payments", "student_transfers", "refunds")
 
 

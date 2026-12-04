@@ -2,10 +2,11 @@
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from backend.auth import User, current_user, in_scope, require
 from backend.config import pool
+from backend.routes.company import check_gstin
 
 router = APIRouter()
 
@@ -15,7 +16,13 @@ class BranchIn(BaseModel):
     code: str = Field(pattern=r"^[A-Za-z]{2,5}$")
     address: Optional[str] = Field(default=None, max_length=300)
     phone: Optional[str] = Field(default=None, max_length=30)
+    gstin: Optional[str] = None  # empty: the company GSTIN is used
     manager_id: Optional[str] = None
+
+    @field_validator("gstin")
+    @classmethod
+    def _gstin(cls, v: Optional[str]) -> Optional[str]:
+        return check_gstin(v)
 
 
 class BranchEdit(BaseModel):
@@ -23,11 +30,17 @@ class BranchEdit(BaseModel):
     address: Optional[str] = Field(default=None, max_length=300)
     phone: Optional[str] = Field(default=None, max_length=30)
     active: bool = True
+    gstin: Optional[str] = None  # empty: the company GSTIN is used
     # The branch manager's login. Left out, the current manager stays.
     manager_id: Optional[str] = None
 
+    @field_validator("gstin")
+    @classmethod
+    def _gstin(cls, v: Optional[str]) -> Optional[str]:
+        return check_gstin(v)
 
-BRANCH_COLS = """b.id, b.name, b.code, coalesce(b.address, '') as address, coalesce(b.phone, '') as phone, b.active,
+
+BRANCH_COLS = """b.id, b.name, b.code, coalesce(b.address, '') as address, coalesce(b.phone, '') as phone, coalesce(b.gstin, '') as gstin, b.active,
        (select count(*) from students s where s.branch_id = b.id and s.status = 'Active') as active_students,
        coalesce((select string_agg(p.full_name, ', ' order by p.full_name) from user_branches ub
                  join profiles p on p.id = ub.user_id
@@ -90,8 +103,8 @@ def add_branch(body: BranchIn, user: User = Depends(require("owner"))):
             raise HTTPException(409, "A branch with that name already exists." if clash["code"] != code
                                 else f"The code {code} is already used by {clash['name']}.")
         bid = conn.execute(
-            "insert into branches (name, code, address, phone) values (%s, %s, %s, %s) returning id",
-            (body.name.strip(), code, clean(body.address), clean(body.phone)),
+            "insert into branches (name, code, address, phone, gstin) values (%s, %s, %s, %s, %s) returning id",
+            (body.name.strip(), code, clean(body.address), clean(body.phone), body.gstin),
         ).fetchone()["id"]
         assign_manager(conn, bid, body.manager_id)
         return conn.execute(f"select {BRANCH_COLS} from branches b where b.id = %s", (bid,)).fetchone()
@@ -99,7 +112,7 @@ def add_branch(body: BranchIn, user: User = Depends(require("owner"))):
 
 @router.put("/branches/{branch_id}")
 def edit_branch(branch_id: int, body: BranchEdit, user: User = Depends(require("owner"))):
-    """Name, address, phone, on/off and manager. The code stays fixed because receipts carry it."""
+    """Name, address, phone, GSTIN, on/off and manager. The code stays fixed because receipts carry it."""
     with pool.connection() as conn:
         if conn.execute(
             "select 1 from branches where lower(name) = lower(%s) and id <> %s", (body.name.strip(), branch_id)
@@ -110,8 +123,8 @@ def edit_branch(branch_id: int, body: BranchEdit, user: User = Depends(require("
         ).fetchone()["n"] == 0:
             raise HTTPException(409, "Keep at least one branch turned on.")
         done = conn.execute(
-            "update branches set name = %s, address = %s, phone = %s, active = %s where id = %s returning id",
-            (body.name.strip(), clean(body.address), clean(body.phone), body.active, branch_id),
+            "update branches set name = %s, address = %s, phone = %s, gstin = %s, active = %s where id = %s returning id",
+            (body.name.strip(), clean(body.address), clean(body.phone), body.gstin, body.active, branch_id),
         ).fetchone()
         if not done:
             raise HTTPException(404, "Branch not found.")

@@ -23,10 +23,10 @@ function pay(s, amount, mode, date, by, at) {
   const b = branchById(at || s.branch);
   if (!b) { s.payments.push({date, receipt: 'R-' + db.nextReceipt++, mode, amount, by: by || 'seed'}); return; }
   b.next = b.next || 1001;
-  s.payments.push({date, receipt: b.code + '-' + b.next++, mode, amount, by: by || 'seed', at: b.id, rev: branchOnDay(s, date)});
+  s.payments.push({date, receipt: b.code + '-' + b.next++, mode, amount, by: by || 'seed', at: b.id, rev: branchOnDay(s, date), gstin: b.gstin || COMPANY.gst});
 }
 function seed() {
-  db = {nextId: 1, nextReceipt: 1001, students: [], branches: DEFAULT_BRANCHES()};
+  db = {nextId: 1, nextReceipt: 1001, students: [], branches: DEFAULT_BRANCHES(), company: {...COMPANY_START}};
   const t = today();
   const a = newStudent('Ravi Kumar', '98765 43210', 'Full Stack Development', 60000, 4, 2, addMonths(t, -5));
   pay(a, 15000, 'UPI', a.joined); pay(a, 15000, 'Cash', addMonths(a.joined, 2));
@@ -51,6 +51,13 @@ function demoBatches() {
 // Demo data saved before branches existed: everyone goes to the first branch.
 function upgradeDemo() {
   if (db && !db.trainers) { demoBatches(); save(); }
+  // Company details and GSTIN on each receipt (like migration 006 on the live database).
+  if (db && !db.company) {
+    db.company = {...COMPANY_START};
+    db.students.forEach(s => s.payments.forEach(p => { p.gstin = p.gstin || COMPANY_START.gstin; }));
+    save();
+  }
+  if (db) applyCompany(db.company);
   if (!db || db.branches) return;
   db.branches = DEFAULT_BRANCHES();
   db.students.forEach(s => { if (!s.branch) s.branch = 1; });
