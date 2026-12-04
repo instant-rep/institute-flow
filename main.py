@@ -24,7 +24,7 @@ SUPABASE_ANON_KEY = os.environ["SUPABASE_ANON_KEY"]
 # prepare_threshold=None keeps this working with Supabase's pooler connection.
 pool = ConnectionPool(
     os.environ["DATABASE_URL"],
-    min_size=1,
+    min_size=0,  # serverless friendly: no idle connections kept open
     max_size=5,
     kwargs={"row_factory": dict_row, "prepare_threshold": None},
     open=True,
@@ -316,6 +316,47 @@ def export_csv(
         media_type="text/csv",
         headers={"Content-Disposition": "attachment; filename=students-fee-report.csv"},
     )
+
+
+@app.get("/bootstrap")
+def bootstrap(user: User = Depends(current_user)):
+    """Everything the screen needs in one call: courses, and each student with their
+    latest enrollment, its installment schedule and payment history."""
+    with pool.connection() as conn:
+        courses = conn.execute(
+            "select id, name, default_fee from courses where active order by name"
+        ).fetchall()
+        students = conn.execute(
+            """select s.id as sid, 'STU-' || lpad(s.id::text, 4, '0') as id,
+                      s.name, coalesce(s.phone, '') as phone, coalesce(s.email, '') as email,
+                      s.joined_on as joined, s.status, s.left_on as "leftDate",
+                      s.left_reason as "leftReason", d.full_name as "deactivatedBy",
+                      e.id as eid, c.name as course, e.total_fee as total, e.start_date
+               from students s
+               join lateral (select * from enrollments e where e.student_id = s.id
+                             order by e.id desc limit 1) e on true
+               join courses c on c.id = e.course_id
+               left join profiles d on d.id = s.deactivated_by
+               order by s.id"""
+        ).fetchall()
+        schedule = conn.execute(
+            "select enrollment_id, term_no as term, due_date as due, amount from fee_schedule order by enrollment_id, term_no"
+        ).fetchall()
+        payments = conn.execute(
+            """select p.enrollment_id, p.paid_date as date, p.receipt_no as receipt, p.mode,
+                      p.amount, coalesce(r.full_name, '') as by
+               from payments p left join profiles r on r.id = p.received_by
+               order by p.enrollment_id, p.paid_date, p.id"""
+        ).fetchall()
+    by_e_sched, by_e_pay = {}, {}
+    for t in schedule:
+        by_e_sched.setdefault(t.pop("enrollment_id"), []).append(t)
+    for p in payments:
+        by_e_pay.setdefault(p.pop("enrollment_id"), []).append(p)
+    for s in students:
+        s["schedule"] = by_e_sched.get(s["eid"], [])
+        s["payments"] = by_e_pay.get(s["eid"], [])
+    return {"courses": courses, "students": students}
 
 
 # ---------- deactivate and reactivate ----------

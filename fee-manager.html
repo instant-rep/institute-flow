@@ -280,12 +280,16 @@ const addMonths = (d, m) => { const x = P(d); x.setMonth(x.getMonth() + m); retu
 const showDate = d => P(d).toLocaleDateString('en-GB', {day: '2-digit', month: 'short', year: 'numeric'});
 
 let db = JSON.parse(localStorage.getItem(KEY) || 'null');
-let user = sessionStorage.getItem('fee_user');
+// me = the signed-in person {name, role}. In demo mode the logins are the fixed USERS above;
+// once Supabase is set up (LIVE), logins come from Supabase Auth and data from /api.
+let me = null, LIVE = null, auth = null;
+const demoUser = sessionStorage.getItem('fee_user');
+if (demoUser && USERS[demoUser]) me = {name: demoUser, role: USERS[demoUser].role};
 let tab = 'dashboard';
 let lastMsg = '';
 
-const canSeeDashboard = () => user && USERS[user].role !== 'Staff';
-const canDeactivate = () => user && USERS[user].role !== 'Staff';
+const canSeeDashboard = () => me && me.role !== 'Staff';
+const canDeactivate = () => me && me.role !== 'Staff';
 
 function makeSchedule(total, terms, interval, joined) {
   const each = Math.floor(total / terms), list = [];
@@ -319,8 +323,7 @@ function seed() {
   db.students.push(a, b, c, d, e);
   save();
 }
-function save() { localStorage.setItem(KEY, JSON.stringify(db)); }
-if (!db) seed();
+function save() { if (!LIVE) localStorage.setItem(KEY, JSON.stringify(db)); }
 
 const paidOf = s => s.payments.reduce((x, p) => x + p.amount, 0);
 const balanceOf = s => s.total - paidOf(s);
@@ -347,18 +350,87 @@ function setHead(title, sub) {
   $('ph').innerHTML = `<div class="pagehead"><h1>${esc(title)}</h1><p>${esc(sub)}</p></div>`;
 }
 
-function login() {
-  const u = $('lu').value.trim().toLowerCase(), p = $('lp').value;
-  if (!USERS[u] || USERS[u].pass !== p) { $('lerr').textContent = 'Wrong username or password.'; return; }
-  user = u; sessionStorage.setItem('fee_user', u);
+async function login() {
+  const u = $('lu').value.trim(), p = $('lp').value;
+  if (LIVE) {
+    if (!u || !p) { $('lerr').textContent = 'Enter your email and password.'; return; }
+    const b = $('lbtn'); b.disabled = true; b.textContent = 'Signing in...';
+    try {
+      const r = await fetch(LIVE.supabase_url + '/auth/v1/token?grant_type=password', {method: 'POST',
+        headers: {apikey: LIVE.anon_key, 'Content-Type': 'application/json'}, body: JSON.stringify({email: u, password: p})});
+      if (!r.ok) throw new Error('Wrong email or password.');
+      setAuth(await r.json());
+      await startLive();
+    } catch (e) { $('lerr').textContent = e.message || 'Could not sign in. Try again.'; b.disabled = false; b.textContent = 'Sign in'; }
+    return;
+  }
+  const k = u.toLowerCase();
+  if (!USERS[k] || USERS[k].pass !== p) { $('lerr').textContent = 'Wrong username or password.'; return; }
+  me = {name: k, role: USERS[k].role}; sessionStorage.setItem('fee_user', k);
   tab = canSeeDashboard() ? 'dashboard' : 'enroll';
   render();
 }
-function logout() { sessionStorage.removeItem('fee_user'); user = null; render(); }
+function logout(msg) {
+  sessionStorage.removeItem('fee_user'); sessionStorage.removeItem('fee_auth');
+  me = null; auth = null; if (LIVE) db = {students: [], courses: []};
+  render(); if (msg && $('lerr')) $('lerr').textContent = msg;
+}
+
+// ---------- live mode: Supabase login + FastAPI backend ----------
+function setAuth(a) { auth = {access_token: a.access_token, refresh_token: a.refresh_token}; sessionStorage.setItem('fee_auth', JSON.stringify(auth)); }
+async function refreshAuth() {
+  const r = await fetch(LIVE.supabase_url + '/auth/v1/token?grant_type=refresh_token', {method: 'POST',
+    headers: {apikey: LIVE.anon_key, 'Content-Type': 'application/json'}, body: JSON.stringify({refresh_token: auth.refresh_token})});
+  if (!r.ok) return false;
+  setAuth(await r.json()); return true;
+}
+async function api(path, body, method) {
+  const go = () => fetch('/api' + path, {method: method || (body ? 'POST' : 'GET'),
+    headers: Object.assign({Authorization: 'Bearer ' + (auth && auth.access_token)}, body ? {'Content-Type': 'application/json'} : {}),
+    body: body ? JSON.stringify(body) : undefined});
+  let r = await go();
+  if (r.status === 401 && auth && await refreshAuth()) r = await go();
+  if (r.status === 401) { logout('Your session expired. Sign in again.'); throw new Error('Your session expired. Sign in again.'); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const d = data.detail;
+    throw new Error(typeof d === 'string' ? d : Array.isArray(d) ? d.map(x => x.msg).join(', ') : 'Something went wrong. Try again.');
+  }
+  return data;
+}
+async function loadData() { db = await api('/bootstrap'); }
+async function startLive() {
+  const u = await api('/me');
+  me = {name: u.name, role: u.role[0].toUpperCase() + u.role.slice(1)};
+  await loadData();
+  tab = canSeeDashboard() ? 'dashboard' : 'students';
+  render();
+}
+// Runs a save in live mode: shows "Saving..." on the button, reloads data, shows any error.
+async function liveSave(btn, errEl, fn) {
+  const label = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
+  try { const out = await fn(); await loadData(); return out; }
+  catch (e) { if (errEl) errEl.textContent = e.message; throw e; }
+  finally { if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = label; } }
+}
+async function init() {
+  if (location.protocol !== 'file:') try {
+    const r = await fetch('/api/config', {cache: 'no-store'});
+    const c = r.ok ? await r.json() : null;
+    if (c && c.live) LIVE = c;
+  } catch (e) { /* opened as a file or no backend: demo mode */ }
+  if (!LIVE) { if (!db) seed(); render(); return; }
+  me = null; db = {students: [], courses: []};
+  auth = JSON.parse(sessionStorage.getItem('fee_auth') || 'null');
+  if (!auth) { render(); return; }
+  $('app').innerHTML = '<div class="empty" style="padding:80px 0">Loading...</div>';
+  try { await startLive(); } catch (e) { logout(e.message); }
+}
 
 function render() {
-  document.body.classList.toggle('auth', !user);
-  if (!user) {
+  document.body.classList.toggle('auth', !me);
+  if (!me) {
     $('top').innerHTML = ''; $('ph').innerHTML = '';
     $('app').innerHTML = `
     <div class="auth-grid">
@@ -379,12 +451,12 @@ function render() {
           <div class="auth-logo-m">${LOGO(46)}</div>
           <h1>Welcome back</h1>
           <div class="muted" style="margin-bottom:26px">Sign in to Seeyam fee manager</div>
-          <label>Username</label><input id="lu" autocomplete="username" onkeydown="if(event.key==='Enter')$('lp').focus()">
+          <label>${LIVE ? 'Email' : 'Username'}</label><input id="lu" ${LIVE ? 'type="email" autocomplete="email"' : 'autocomplete="username"'} onkeydown="if(event.key==='Enter')$('lp').focus()">
           <div style="height:16px"></div>
           <label>Password</label><input id="lp" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')login()">
           <div class="err" id="lerr"></div>
-          <button class="primary" style="width:100%;margin-top:6px" onclick="login()">Sign in</button>
-          <div class="hint">Demo logins: owner / owner123, manager / manager123, staff / staff123. This is a local preview only. The real app will use Supabase Auth.</div>
+          <button class="primary" id="lbtn" style="width:100%;margin-top:6px" onclick="login()">Sign in</button>
+          ${LIVE ? '' : '<div class="hint">Demo logins: owner / owner123, manager / manager123, staff / staff123. This demo saves data only in this browser.</div>'}
         </div>
       </section>
     </div>`;
@@ -396,7 +468,7 @@ function render() {
   $('top').innerHTML = `
     <div class="brand">${LOGO(40)}<div><b>${BRAND.name}</b><small>${BRAND.sub}</small></div></div>
     <nav>${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" onclick="go('${k}')">${ICONS[k]}${l}</button>`).join('')}</nav>
-    <div class="who"><div class="u"><div class="avatar" title="Sign out" onclick="if(matchMedia('(max-width:600px)').matches)openAccount()">${esc(user[0].toUpperCase())}</div><div><b>${esc(user)}</b><small>${USERS[user].role}</small></div></div>
+    <div class="who"><div class="u"><div class="avatar" title="Sign out" onclick="if(matchMedia('(max-width:600px)').matches)openAccount()">${esc(me.name[0].toUpperCase())}</div><div><b>${esc(me.name)}</b><small>${me.role}</small></div></div>
       <button onclick="logout()">Sign out</button></div>`;
   if (tab === 'dashboard' && canSeeDashboard()) showDashboard();
   else if (tab === 'students') showStudents();
@@ -413,8 +485,8 @@ function openAccount() {
   m.onclick = e => { if (e.target === m) closeModal(); };
   m.innerHTML = `<div class="modal" role="dialog" aria-modal="true">
     <div style="display:flex;align-items:center;gap:12px;margin-bottom:18px">
-      <div class="avatar" style="background:var(--brand);color:#fff;width:44px;height:44px">${esc(user[0].toUpperCase())}</div>
-      <div><b style="font-size:16px">${esc(user)}</b><div class="muted">${USERS[user].role}</div></div></div>
+      <div class="avatar" style="background:var(--brand);color:#fff;width:44px;height:44px">${esc(me.name[0].toUpperCase())}</div>
+      <div><b style="font-size:16px">${esc(me.name)}</b><div class="muted">${me.role}</div></div></div>
     <div class="actions" style="margin-top:0"><button onclick="closeModal()">Close</button>
       <button class="primary" onclick="closeModal();logout()">Sign out</button></div></div>`;
   document.body.appendChild(m);
@@ -587,7 +659,12 @@ function addPayment(id) {
   if (!(amt > 0)) { $('err').textContent = 'Enter an amount greater than 0.'; return; }
   if (amt > balanceOf(s)) { $('err').textContent = 'Amount is more than the balance of ' + fmt(balanceOf(s)) + '.'; return; }
   if (!date) { $('err').textContent = 'Choose a payment date.'; return; }
-  pay(s, amt, $('mode').value, date, user); save(); showDetail(id);
+  if (LIVE) {
+    liveSave(event.target, $('err'), () => api('/payments', {enrollment_id: s.eid, amount: amt, mode: $('mode').value, paid_date: date}))
+      .then(() => showDetail(id), () => {});
+    return;
+  }
+  pay(s, amt, $('mode').value, date, me.name); save(); showDetail(id);
 }
 // Deactivate asks for a reason in an in-page form, so it works from the Students tab and the profile page.
 function afterStatusChange(id) {
@@ -624,12 +701,23 @@ function confirmDeactivate(id) {
   const s = db.students.find(x => x.id === id), r = $('dr').value, note = $('dn').value.trim(), d = $('dd').value;
   if (!r && !note) { $('derr').textContent = 'Write a short note for the reason.'; return; }
   if (!d) { $('derr').textContent = 'Choose the date the student left.'; return; }
-  s.status = 'Left'; s.leftDate = d; s.leftReason = [r, note].filter(Boolean).join(': '); s.deactivatedBy = user;
+  const reason = [r, note].filter(Boolean).join(': ');
+  if (LIVE) {
+    liveSave(event.target, $('derr'), () => api('/students/' + s.sid + '/deactivate', {reason, left_on: d}))
+      .then(() => { closeModal(); afterStatusChange(id); }, () => {});
+    return;
+  }
+  s.status = 'Left'; s.leftDate = d; s.leftReason = reason; s.deactivatedBy = me.name;
   save(); closeModal(); afterStatusChange(id);
 }
 function reactivate(id) {
   if (!canDeactivate()) return;
   const s = db.students.find(x => x.id === id);
+  if (LIVE) {
+    liveSave(event.target, null, () => api('/students/' + s.sid + '/reactivate', {}))
+      .then(() => afterStatusChange(id), e => alert(e.message));
+    return;
+  }
   s.status = 'Active'; s.leftDate = null; s.leftReason = null; s.deactivatedBy = null; save(); afterStatusChange(id);
 }
 
@@ -733,21 +821,29 @@ function savePayment(id) {
   if (!(amt > 0)) { $('err').textContent = 'Enter an amount greater than 0.'; return; }
   if (amt > balanceOf(s)) { $('err').textContent = 'Amount is more than the balance of ' + fmt(balanceOf(s)) + '.'; return; }
   if (!date) { $('err').textContent = 'Choose a payment date.'; return; }
-  pay(s, amt, $('mode').value, date, user); save();
+  if (LIVE) {
+    liveSave(event.target, $('err'), () => api('/payments', {enrollment_id: s.eid, amount: amt, mode: $('mode').value, paid_date: date}))
+      .then(r => { const n = db.students.find(x => x.id === id);
+        lastMsg = 'Payment of ' + fmt(amt) + ' saved for ' + s.name + '. Receipt ' + r.receipt_no + '. Balance now ' + fmt(balanceOf(n)) + '.';
+        showPayments(id); }, () => {});
+    return;
+  }
+  pay(s, amt, $('mode').value, date, me.name); save();
   lastMsg = 'Payment of ' + fmt(amt) + ' saved for ' + s.name + '. Receipt ' + s.payments[s.payments.length - 1].receipt + '. Balance now ' + fmt(balanceOf(s)) + '.';
   showPayments(id);
 }
 
 function showAdd() {
   setHead('Enroll student', 'Add a new student and set up the fee installments.');
-  const courses = [...new Set(['Full Stack Development', 'Data Analytics', 'Digital Marketing'].concat(db.students.map(s => s.course)))];
+  const courses = LIVE ? db.courses.map(c => c.name)
+    : [...new Set(['Full Stack Development', 'Data Analytics', 'Digital Marketing'].concat(db.students.map(s => s.course)))];
   $('app').innerHTML = `
   <div class="split">
     <div class="card">
       <div class="fgrid">
         <div class="sec">Student details</div>
         <div class="s2"><label>Student name</label><input id="n" placeholder="e.g. Ravi Kumar"></div>
-        <div class="s2"><label>Phone</label><input id="ph" placeholder="e.g. 98765 43210"></div>
+        <div class="s2"><label>Phone</label><input id="sphone" type="tel" placeholder="e.g. 98765 43210"></div>
         <div class="s2"><label>Email (Gmail)</label><input id="em" type="email" placeholder="e.g. ravi@gmail.com"></div>
         <div class="sec">Course and fees</div>
         <div class="s3"><label>Course</label><input id="co" list="courses" placeholder="Choose or type a course" oninput="drawPreview()">
@@ -786,7 +882,20 @@ function saveStudent() {
   if (!(terms >= 1) || terms > 24 || !jd) { $('err').textContent = 'Check the installments and joining date.'; return; }
   const email = $('em').value.trim();
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { $('err').textContent = 'Enter a valid email address.'; return; }
-  const s = newStudent(name, $('ph').value.trim(), course, total, terms, Number($('iv').value), jd);
+  if (LIVE) {
+    const btn = event.target;
+    liveSave(btn, $('err'), async () => {
+      let c = db.courses.find(x => x.name.toLowerCase() === course.toLowerCase());
+      if (!c) {
+        if (!canDeactivate()) throw new Error('That course is not in the list. Ask the owner or a manager to add it.');
+        c = await api('/courses', {name: course, default_fee: total});
+      }
+      return api('/enroll', {name, phone: $('sphone').value.trim() || null, email: email || null, course_id: c.id,
+        total_fee: total, installments: terms, months_between: Number($('iv').value), start_date: jd});
+    }).then(r => { tab = 'students'; render(); showDetail('STU-' + String(r.student_id).padStart(4, '0')); }, () => {});
+    return;
+  }
+  const s = newStudent(name, $('sphone').value.trim(), course, total, terms, Number($('iv').value), jd);
   s.email = email; db.students.push(s); save(); tab = 'students'; render(); showDetail(s.id);
 }
 
@@ -928,7 +1037,7 @@ function exportStudentPdf(id) {
   });
 }
 
-render();
+init();
 </script>
 </body>
 </html>
