@@ -1,0 +1,7 @@
+# Demo deploy: only the SkillKhata screen goes live for now.
+# The FastAPI backend is left out until Supabase keys are set up.
+main.py
+requirements.txt
+schema.sql
+env.example
+README.md
