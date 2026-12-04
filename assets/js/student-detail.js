@@ -17,6 +17,7 @@ function showDetail(id) {
       <div class="noprint" style="display:flex;gap:8px;flex-wrap:wrap">
         <button onclick="go(tab)">Back</button>
         <button id="pdfbtn" onclick="exportStudentPdf('${s.id}')">Download PDF</button>
+        ${waButton(s)}
         ${canPickBatch(s) ? `<button onclick="batchPick('${s.id}')">${s.batch ? 'Change batch' : 'Add to batch'}</button>` : ''}
         ${canDeactivate() && !isGuest(s) && !left && moveTargets(s).length ? `<button onclick="transferModal('${s.id}')">Transfer branch</button>` : ''}
         ${canDeactivate() && !isGuest(s) ? (left ? `<button onclick="reactivate('${s.id}')">Reactivate</button>`

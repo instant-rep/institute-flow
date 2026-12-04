@@ -46,16 +46,16 @@ function showDashboard() {
   </div>
   <div class="two" style="margin-bottom:18px">
     <div class="card"><h2>Overdue payments</h2><div class="tablewrap"><table>
-      <thead><tr><th>Student</th><th>Overdue since</th><th class="n">Amount</th></tr></thead><tbody>
-      ${overdue.map(o => `<tr class="click" onclick="showDetail('${o.s.id}')"><td>${esc(o.s.name)}<span class="sub">${esc(o.s.course)}</span></td>
-        <td>${showDate(o.since)}</td><td class="n neg">${fmt(o.amt)}</td></tr>`).join('')
-        || '<tr><td colspan="3" class="empty">No overdue payments.</td></tr>'}
+      <thead><tr><th>Student</th><th>Overdue since</th><th class="n">Amount</th><th class="n noprint"></th></tr></thead><tbody>
+      ${overdue.map(o => `<tr class="click" onclick="showDetail('${o.s.id}')"><td class="wrap">${esc(o.s.name)}<span class="sub">${esc(o.s.course)}</span></td>
+        <td>${showDate(o.since)}</td><td class="n neg">${fmt(o.amt)}</td><td class="n noprint">${waButton(o.s, true)}</td></tr>`).join('')
+        || '<tr><td colspan="4" class="empty">No overdue payments.</td></tr>'}
       </tbody></table></div></div>
     <div class="card"><h2>Due in the next 15 days</h2><div class="tablewrap"><table>
-      <thead><tr><th>Student</th><th>Due date</th><th class="n">Amount</th></tr></thead><tbody>
-      ${soon.map(o => `<tr class="click" onclick="showDetail('${o.s.id}')"><td>${esc(o.s.name)}<span class="sub">${esc(o.s.course)}</span></td>
-        <td>${showDate(o.due)}</td><td class="n">${fmt(o.amt)}</td></tr>`).join('')
-        || '<tr><td colspan="3" class="empty">Nothing due in the next 15 days.</td></tr>'}
+      <thead><tr><th>Student</th><th>Due date</th><th class="n">Amount</th><th class="n noprint"></th></tr></thead><tbody>
+      ${soon.map(o => `<tr class="click" onclick="showDetail('${o.s.id}')"><td class="wrap">${esc(o.s.name)}<span class="sub">${esc(o.s.course)}</span></td>
+        <td>${showDate(o.due)}</td><td class="n">${fmt(o.amt)}</td><td class="n noprint">${waButton(o.s, true)}</td></tr>`).join('')
+        || '<tr><td colspan="4" class="empty">Nothing due in the next 15 days.</td></tr>'}
       </tbody></table></div></div>
   </div>
   <div class="card"><span class="muted">Students who left: <b>${left.length}</b> &nbsp;·&nbsp; Unpaid by them (pending recovery): <b>${fmt(recover)}</b></span></div>`;
