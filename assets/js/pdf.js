@@ -19,8 +19,13 @@ const cleanGstin = v => String(v || '').replace(/\s/g, '').toUpperCase();
 const branchGst = id => ((branchById(id) || {}).gstin) || COMPANY.gst;
 // A receipt keeps the GSTIN it was issued with, so later changes never alter it.
 const receiptGst = (s, p) => p.gstin || branchGst(payAt(s, p));
-// Reports: the picked branch's GSTIN, or the company's for all branches.
-const reportGst = () => curBranch ? branchGst(curBranch) : COMPANY.gst;
+// Reports: the picked branch's GSTIN (or the only branch of a one-branch login),
+// else the company's for all branches.
+const reportBranch = () => curBranch || (branchList().length === 1 ? branchList()[0].id : '');
+const reportGst = () => reportBranch() ? branchGst(reportBranch()) : COMPANY.gst;
+// The address beside that GSTIN: the branch's own, else the company's.
+const branchAddr = id => ((branchById(id) || {}).address) || COMPANY.address;
+const reportAddr = () => reportBranch() ? branchAddr(reportBranch()) : COMPANY.address;
 const PDF_LIBS = ['https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js',
                   'https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js'];
 let pdfReady = null;
@@ -42,7 +47,7 @@ function pdfHeader(doc, title, sub, address, gst) {
   doc.text(COMPANY.name, M + 25, 18.5);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...MUTED);
   doc.text(COMPANY.tagline, M + 25, 23);
-  const addr = doc.splitTextToSize(address || COMPANY.address, 100);
+  const addr = doc.splitTextToSize(address || reportAddr(), 100);
   doc.setTextColor(...INK); doc.text(addr, M + 25, 27.5);
   const y = 27.5 + addr.length * 3.6;
   doc.setFont('helvetica', 'bold'); doc.text('GSTIN: ' + (gst || reportGst()), M + 25, y);
@@ -118,7 +123,7 @@ function exportReportPdf() {
 function exportStudentPdf(id) {
   const s = db.students.find(x => x.id === id), nd = nextDue(s), bal = balanceOf(s), left = s.status === 'Left';
   withPdf(doc => {
-    let y = pdfHeader(doc, 'Student fee report', s.id + '  |  ' + s.course, null, branchGst(s.branch));
+    let y = pdfHeader(doc, 'Student fee report', s.id + '  |  ' + s.course, branchAddr(s.branch), branchGst(s.branch));
     doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.text(s.name, 14, y + 1);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...MUTED);
     const info = [s.id, s.phone, s.email, (s.joined > today() ? 'Joins ' : 'Joined ') + showDate(s.joined), bName(s) ? 'Branch: ' + bName(s) : '', 'Status: ' + s.status].filter(Boolean).join('   |   ');
