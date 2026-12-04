@@ -42,7 +42,14 @@ nav button.on::before{content:"";position:absolute;left:-14px;top:9px;bottom:9px
 .who button:hover{background:#ffffff14}
 main{flex:1;min-width:0;padding:30px 40px 60px}
 .wrap{max-width:1500px}
-.pagehead{margin-bottom:22px}
+.pagehead{margin-bottom:22px;display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}
+.bpick{display:flex;align-items:center;gap:8px}
+.bpick label{margin:0;white-space:nowrap}
+.bpick select{width:auto;min-width:180px}
+.bchecks{display:flex;flex-wrap:wrap;gap:8px}
+.bchecks label{display:inline-flex;align-items:center;gap:8px;margin:0;padding:8px 12px;border:1px solid var(--line);border-radius:10px;font-weight:500;color:var(--text);cursor:pointer}
+.bchecks input{width:auto;height:auto;margin:0}
+.code{display:inline-block;font-size:11px;font-weight:600;letter-spacing:.3px;padding:2px 7px;border-radius:6px;background:#eef1f7;color:var(--muted)}
 .pagehead h1{margin:0;font-size:26px;font-weight:650;letter-spacing:-.3px}
 .pagehead p{margin:2px 0 0;color:var(--muted)}
 
@@ -236,6 +243,7 @@ textarea:focus{outline:none;border-color:var(--brand2);box-shadow:0 0 0 4px rgba
   body{font-size:14px}
   input,select,textarea{font-size:16px}  /* stops iPhone zooming in on tap */
   .pagehead{margin-bottom:16px}
+  .bpick{width:100%}.bpick select{flex:1;min-width:0}
   .pagehead h1{font-size:22px}
   .card{padding:16px;border-radius:14px;margin-bottom:14px}
   .two,.metrics{gap:12px}
@@ -288,8 +296,8 @@ textarea:focus{outline:none;border-color:var(--brand2);box-shadow:0 0 0 4px rgba
 const KEY = 'fee_manager_demo_v2';
 const USERS = {
   owner:   {pass: 'owner123',   role: 'Owner'},
-  manager: {pass: 'manager123', role: 'Manager'},
-  staff:   {pass: 'staff123',   role: 'Staff'}
+  manager: {pass: 'manager123', role: 'Manager', branches: [1, 2]},
+  staff:   {pass: 'staff123',   role: 'Staff',   branches: [1]}
 };
 // Demo mode keeps logins added or changed in Settings in this browser.
 try { Object.assign(USERS, JSON.parse(localStorage.getItem('fee_demo_users') || '{}')); } catch (e) {}
@@ -330,12 +338,44 @@ let db = JSON.parse(localStorage.getItem(KEY) || 'null');
 // once Supabase is set up (LIVE), logins come from Supabase Auth and data from /api.
 let me = null, LIVE = null, auth = null;
 const demoUser = sessionStorage.getItem('fee_user');
-if (demoUser && USERS[demoUser]) me = {name: demoUser, role: USERS[demoUser].role};
+if (demoUser && USERS[demoUser]) me = {name: demoUser, role: USERS[demoUser].role, branches: USERS[demoUser].branches || [1]};
 let tab = 'dashboard';
 let lastMsg = '';
 
 const canSeeDashboard = () => me && me.role !== 'Staff';
 const canDeactivate = () => me && me.role !== 'Staff';
+
+// ---------- branches ----------
+// Owners see every branch; managers and staff see the branches they work at.
+// In the live app the server already sends only those; the demo filters here.
+const DEFAULT_BRANCHES = () => [
+  {id: 1, name: 'Thoraipakkam', code: 'THR', address: COMPANY.address, phone: '', active: true},
+  {id: 2, name: 'Velachery', code: 'VEL', address: '12, Velachery Main Rd, Velachery, Chennai, Tamil Nadu 600042', phone: '', active: true}];
+const isOwner = () => me && me.role === 'Owner';
+function branchList() {
+  const all = (db && db.branches) || [];
+  return LIVE || isOwner() ? all : all.filter(b => ((me && me.branches) || []).includes(b.id));
+}
+const branchById = id => ((db && db.branches) || []).find(b => b.id === Number(id)) || null;
+const bName = s => (branchById(s.branch) || {}).name || '';
+const bCode = s => (branchById(s.branch) || {}).code || '';
+const multiBranch = () => branchList().length > 1;
+let curBranch = sessionStorage.getItem('fee_branch') || '';
+function setBranch(v) { curBranch = v; sessionStorage.setItem('fee_branch', v); render(); }
+// Students this login can see, narrowed by the branch switcher.
+function visible() {
+  const ids = branchList().map(b => b.id);
+  return db.students.filter(s => ids.includes(s.branch) && (!curBranch || s.branch === Number(curBranch)));
+}
+const curBranchName = () => curBranch && branchById(curBranch) ? branchById(curBranch).name : (multiBranch() ? 'All branches' : '');
+function branchPicker() {
+  if (!multiBranch()) return '';
+  if (curBranch && !branchList().some(b => b.id === Number(curBranch))) curBranch = '';
+  return `<div class="bpick noprint"><label for="bsel">Branch</label><select id="bsel" onchange="setBranch(this.value)">
+    <option value="">All branches</option>
+    ${branchList().map(b => `<option value="${b.id}" ${String(b.id) === String(curBranch) ? 'selected' : ''}>${esc(b.name)} (${esc(b.code)})${b.active ? '' : ', off'}</option>`).join('')}
+  </select></div>`;
+}
 
 function makeSchedule(total, terms, interval, joined) {
   const each = Math.floor(total / terms), list = [];
@@ -347,8 +387,8 @@ function makeSchedule(total, terms, interval, joined) {
 function joinCell(s) {
   return showDate(s.joined) + (s.joined > today() ? '<span class="sub">Starts soon</span>' : '');
 }
-function newStudent(name, phone, course, total, terms, interval, joined) {
-  return {id: 'STU-' + String(db.nextId++).padStart(4, '0'), name, phone, course, total, joined,
+function newStudent(name, phone, course, total, terms, interval, joined, branch) {
+  return {id: 'STU-' + String(db.nextId++).padStart(4, '0'), name, phone, course, total, joined, branch: branch || 1,
           status: 'Active', leftDate: null, leftReason: null, deactivatedBy: null,
           schedule: makeSchedule(total, terms, interval, joined), payments: []};
 }
@@ -356,7 +396,7 @@ function pay(s, amount, mode, date, by) {
   s.payments.push({date, receipt: 'R-' + db.nextReceipt++, mode, amount, by: by || 'seed'});
 }
 function seed() {
-  db = {nextId: 1, nextReceipt: 1001, students: []};
+  db = {nextId: 1, nextReceipt: 1001, students: [], branches: DEFAULT_BRANCHES()};
   const t = today();
   const a = newStudent('Ravi Kumar', '98765 43210', 'Full Stack Development', 60000, 4, 2, addMonths(t, -5));
   pay(a, 15000, 'UPI', a.joined); pay(a, 15000, 'Cash', addMonths(a.joined, 2));
@@ -369,7 +409,15 @@ function seed() {
   d.status = 'Left'; d.leftDate = addMonths(t, -3); d.leftReason = 'Shifted to another city'; d.deactivatedBy = 'manager';
   const e = newStudent('Karthik V', '90030 77412', 'Data Analytics', 45000, 3, 1, addDays(t, -10));
   pay(e, 15000, 'UPI', e.joined);
+  b.branch = 2; e.branch = 2;
   db.students.push(a, b, c, d, e);
+  save();
+}
+// Demo data saved before branches existed: everyone goes to the first branch.
+function upgradeDemo() {
+  if (!db || db.branches) return;
+  db.branches = DEFAULT_BRANCHES();
+  db.students.forEach(s => { if (!s.branch) s.branch = 1; });
   save();
 }
 function save() { if (!LIVE) localStorage.setItem(KEY, JSON.stringify(db)); }
@@ -395,8 +443,8 @@ function nextDue(s) {
   return termRows(s).find(t => t.status !== 'Paid') || null;
 }
 
-function setHead(title, sub) {
-  $('ph').innerHTML = `<div class="pagehead"><h1>${esc(title)}</h1><p>${esc(sub)}</p></div>`;
+function setHead(title, sub, picker) {
+  $('ph').innerHTML = `<div class="pagehead"><div><h1>${esc(title)}</h1><p>${esc(sub)}</p></div>${picker ? branchPicker() : ''}</div>`;
 }
 
 async function login() {
@@ -424,7 +472,7 @@ async function login() {
   const k = u.toLowerCase();
   if (!USERS[k] || USERS[k].pass !== p) { $('lerr').textContent = 'Wrong username or password.'; return; }
   if (USERS[k].off) { $('lerr').textContent = 'This login has been turned off. Ask the owner.'; return; }
-  me = {name: k, role: USERS[k].role}; sessionStorage.setItem('fee_user', k);
+  me = {name: k, role: USERS[k].role, branches: USERS[k].branches || [1]}; sessionStorage.setItem('fee_user', k);
   tab = canSeeDashboard() ? 'dashboard' : 'enroll';
   render();
 }
@@ -459,7 +507,7 @@ async function api(path, body, method) {
 async function loadData() { db = await api('/bootstrap'); }
 async function startLive() {
   const u = await api('/me');
-  me = {id: u.id, name: u.name, role: u.role[0].toUpperCase() + u.role.slice(1)};
+  me = {id: u.id, name: u.name, role: u.role[0].toUpperCase() + u.role.slice(1), branches: u.branches || []};
   try {
     const r = await fetch(LIVE.supabase_url + '/auth/v1/user', {headers: {apikey: LIVE.anon_key, Authorization: 'Bearer ' + auth.access_token}});
     if (r.ok) me.email = (await r.json()).email;
@@ -482,7 +530,7 @@ async function init() {
     const c = r.ok ? await r.json() : null;
     if (c && c.live) LIVE = c;
   } catch (e) { /* opened as a file or no backend: demo mode */ }
-  if (!LIVE) { if (!db) seed(); render(); return; }
+  if (!LIVE) { if (!db) seed(); upgradeDemo(); render(); return; }
   me = null; db = {students: [], courses: []};
   auth = JSON.parse(sessionStorage.getItem('fee_auth') || 'null');
   if (!auth) { render(); return; }
@@ -556,8 +604,8 @@ function openAccount() {
 }
 
 function showDashboard() {
-  setHead('Dashboard', 'Fee collection overview · ' + new Date().toLocaleDateString('en-GB', {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'}));
-  const act = db.students.filter(s => s.status === 'Active'), left = db.students.filter(s => s.status === 'Left');
+  setHead('Dashboard', (curBranchName() ? curBranchName() + ' · ' : '') + 'Fee collection overview · ' + new Date().toLocaleDateString('en-GB', {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'}), true);
+  const mine = visible(), act = mine.filter(s => s.status === 'Active'), left = mine.filter(s => s.status === 'Left');
   const fee = act.reduce((x, s) => x + s.total, 0), got = act.reduce((x, s) => x + paidOf(s), 0), out = fee - got;
   const rate = fee ? Math.round(got * 100 / fee) : 0;
   const recover = left.reduce((x, s) => x + balanceOf(s), 0);
@@ -574,9 +622,9 @@ function showDashboard() {
   for (let i = 5; i >= 0; i--) {
     const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - i);
     const key = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
-    months.push({key, label: d.toLocaleString('en-GB', {month: 'short'}), sum: 0});
+    months.push({key, label: MONTHS[d.getMonth()], sum: 0});
   }
-  db.students.forEach(s => s.payments.forEach(p => { const m = months.find(x => x.key === p.date.slice(0, 7)); if (m) m.sum += p.amount; }));
+  mine.forEach(s => s.payments.forEach(p => { const m = months.find(x => x.key === p.date.slice(0, 7)); if (m) m.sum += p.amount; }));
   const max = Math.max(1, ...months.map(m => m.sum));
 
   const courses = {};
@@ -622,7 +670,7 @@ const reportTabs = () => `<div class="chips noprint">
     <button class="chip ${reportView === 'transactions' ? 'on' : ''}" onclick="reportView='transactions';showList()">Transactions</button></div>`;
 function showList() {
   if (reportView === 'transactions') return showTransactions();
-  setHead('Reports', 'All students, fees paid and balance. Click a student for the full report.');
+  setHead('Reports', 'All students, fees paid and balance. Click a student for the full report.', true);
   $('app').innerHTML = `${reportTabs()}
   <div class="card">
     <div class="head" style="margin-bottom:16px"><h2 style="margin:0">All students report</h2>
@@ -644,7 +692,7 @@ function showList() {
 }
 function filtered() {
   const q = ($('q').value || '').toLowerCase(), st = $('st').value, pf = $('pf').value;
-  return db.students.filter(s =>
+  return visible().filter(s =>
     (st === 'All' || s.status === st) &&
     (!q || (s.name + s.course).toLowerCase().includes(q)) &&
     (pf === 'all' || balanceOf(s) > 0));
@@ -655,7 +703,7 @@ function drawRows() {
     T += s.total; Pd += paidOf(s); B += balanceOf(s);
     const nd = nextDue(s), bal = balanceOf(s);
     return `<tr class="click" onclick="showDetail('${s.id}')">
-      <td class="wrap">${esc(s.name)}<span class="sub">${s.id}<span class="mo"> · ${esc(s.course)}</span></span></td><td class="hm">${esc(s.course)}</td>
+      <td class="wrap">${esc(s.name)}<span class="sub">${s.id}${multiBranch() ? ' · ' + esc(bCode(s)) : ''}<span class="mo"> · ${esc(s.course)}</span></span></td><td class="hm">${esc(s.course)}</td>
       <td><span class="tag ${s.status}">${s.status}</span></td>
       <td class="n hm">${fmt(s.total)}</td><td class="n">${fmt(paidOf(s))}</td>
       <td class="n ${bal > 0 ? 'neg' : 'pos'}">${fmt(bal)}</td>
@@ -665,8 +713,8 @@ function drawRows() {
     <td class="n hm">${fmt(T)}</td><td class="n">${fmt(Pd)}</td><td class="n">${fmt(B)}</td><td class="hm"></td></tr>`;
 }
 function exportCsv() {
-  const rows = [['ID','Name','Phone','Email','Course','Status','Total','Paid','Balance']];
-  filtered().forEach(s => rows.push([s.id, s.name, s.phone, s.email || '', s.course, s.status, s.total, paidOf(s), balanceOf(s)]));
+  const rows = [['ID','Name','Phone','Email','Branch','Course','Status','Total','Paid','Balance']];
+  filtered().forEach(s => rows.push([s.id, s.name, s.phone, s.email || '', bName(s), s.course, s.status, s.total, paidOf(s), balanceOf(s)]));
   const csv = rows.map(r => r.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], {type: 'text/csv'}));
@@ -683,7 +731,7 @@ function showDetail(id) {
       <div style="display:flex;align-items:center;gap:14px">
         <div class="avatar" style="background:var(--brand);color:#fff;width:48px;height:48px;font-size:18px">${esc(s.name[0].toUpperCase())}</div>
         <div><div style="font-size:19px;font-weight:650">${esc(s.name)} <span class="tag ${s.status}" style="vertical-align:2px">${s.status}</span></div>
-          <div class="muted">${esc(s.phone)}${s.email ? ' · ' + esc(s.email) : ''} · ${s.joined > today() ? 'Joins' : 'Joined'} ${showDate(s.joined)}</div>
+          <div class="muted">${esc(s.phone)}${s.email ? ' · ' + esc(s.email) : ''} · ${s.joined > today() ? 'Joins' : 'Joined'} ${showDate(s.joined)}${bName(s) ? ' · ' + esc(bName(s)) + ' branch' : ''}</div>
           ${left ? `<div class="muted">Left on ${showDate(s.leftDate)}: ${esc(s.leftReason)} (by ${esc(s.deactivatedBy)})</div>` : ''}</div>
       </div>
       <div class="noprint" style="display:flex;gap:8px;flex-wrap:wrap">
@@ -802,7 +850,11 @@ function randomPassword() {
 let usersCache = [];
 async function fetchUsers() {
   if (LIVE) usersCache = await api('/users');
-  else usersCache = Object.entries(USERS).map(([k, u]) => ({id: k, name: k, email: '', role: u.role.toLowerCase(), active: !u.off}));
+  else {
+    usersCache = Object.entries(USERS).map(([k, u]) => ({id: k, name: k, email: '', role: u.role.toLowerCase(), active: !u.off,
+      branches: u.role === 'Owner' ? [] : (u.branches || [1])}));
+    if (!isOwner()) usersCache = usersCache.filter(u => u.id === me.name || u.branches.some(b => me.branches.includes(b)));
+  }
   return usersCache;
 }
 function showSettings() {
@@ -826,16 +878,22 @@ function showSettings() {
       <div class="fgrid">
         <div class="s3"><label>Full name</label><input id="nu_name" placeholder="e.g. Priya S"></div>
         <div class="s3"><label>${LIVE ? 'Email' : 'Username'}</label><input id="nu_email" ${LIVE ? 'type="email" placeholder="e.g. priya@gmail.com"' : 'placeholder="e.g. priya"'}></div>
-        <div class="s3"><label>Role</label><select id="nu_role">${roles.map(r => `<option value="${r}">${ROLE_LABEL[r]}</option>`).join('')}</select></div>
+        <div class="s3"><label>Role</label><select id="nu_role" onchange="$('nu_bwrap').style.display = this.value === 'owner' ? 'none' : ''">${roles.map(r => `<option value="${r}">${ROLE_LABEL[r]}</option>`).join('')}</select></div>
         <div class="s3"><label>Temporary password</label><div style="display:flex;gap:8px"><input id="nu_pass" value="${randomPassword()}" style="font-family:ui-monospace,Menlo,monospace"><button type="button" onclick="$('nu_pass').value=randomPassword()" title="New random password">New</button></div></div>
       </div>
+      <div class="f" id="nu_bwrap"><label>Works at</label>${branchChecks('nu_b', assignable().length === 1 ? [assignable()[0].id] : curBranch ? [Number(curBranch)] : [])}
+        <span class="help">A manager can look after more than one branch. Owners see every branch.</span></div>
       <span class="help">Share the ${LIVE ? 'email' : 'username'} and temporary password with them. They can change it here after signing in.</span>
       <div class="err" id="nuerr"></div>
       <div class="actions" style="margin-top:8px"><button class="primary" onclick="addLogin()">Add login</button></div>
     </div>` : ''}
   </div>
+  ${isOwner() ? `<div class="card" style="margin-bottom:18px"><div class="head" style="margin-bottom:12px"><h2 style="margin:0">Branches</h2>
+      <button class="primary sm" onclick="branchModal()">+ Add branch</button></div>
+    <div id="blist"></div></div>` : ''}
   ${canManageUsers() ? `<div class="card"><div class="head" style="margin-bottom:12px"><h2 style="margin:0">Who can sign in</h2></div>
     <div id="ulist"><div class="empty">Loading...</div></div></div>` : ''}`;
+  if (isOwner()) drawBranches();
   if (canManageUsers()) drawUsers();
 }
 async function drawUsers() {
@@ -843,14 +901,18 @@ async function drawUsers() {
   const mine = u => (LIVE ? u.id === me.id : u.id === me.name);
   const may = u => me.role === 'Owner' || u.role === 'staff';
   $('ulist').innerHTML = `<div class="tablewrap"><table>
-    <thead><tr><th>Name</th><th>Role</th><th>Status</th>${LIVE ? '<th class="hm">Last sign-in</th>' : ''}<th class="n">Actions</th></tr></thead><tbody>
+    <thead><tr><th>Name</th><th>Role</th><th>Branches</th><th>Status</th>${LIVE ? '<th class="hm">Last sign-in</th>' : ''}<th class="n">Actions</th></tr></thead><tbody>
     ${usersCache.map(u => `<tr>
       <td class="wrap"><div class="who-cell"><div class="mini ${u.active ? '' : 'off'}">${esc((u.name || '?')[0].toUpperCase())}</div>
         <div>${esc(u.name)}${mine(u) ? ' <span class="muted">(you)</span>' : ''}<span class="sub">${esc(u.email || '')}</span></div></div></td>
       <td>${ROLE_LABEL[u.role]}</td>
+      <td class="wrap">${u.role === 'owner' ? '<span class="muted">All branches</span>'
+        : (u.branches || []).length ? u.branches.map(id => `<span class="code" title="${esc((branchById(id) || {}).name || '')}">${esc((branchById(id) || {}).code || '?')}</span>`).join(' ')
+        : '<span class="neg">None</span>'}</td>
       <td><span class="tag ${u.active ? 'Active' : 'Left'}">${u.active ? 'Active' : 'Turned off'}</span></td>
       ${LIVE ? `<td class="hm">${u.last_sign_in ? showDate(u.last_sign_in.slice(0, 10)) : 'Never'}</td>` : ''}
       <td><div class="rowact">${!mine(u) && may(u) ? `
+        ${u.role !== 'owner' ? `<button class="sm" onclick="loginBranches('${esc(u.id)}')">Branches</button>` : ''}
         <button class="sm" onclick="resetLogin('${esc(u.id)}')">Reset password</button>
         ${u.active ? `<button class="sm danger" onclick="setLoginActive('${esc(u.id)}', false, event)">Turn off</button>`
                    : `<button class="sm" onclick="setLoginActive('${esc(u.id)}', true, event)">Turn on</button>`}` : ''}</div></td>
@@ -889,12 +951,14 @@ async function addLogin() {
   if (LIVE && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { err.textContent = 'Enter a valid email address.'; return; }
   if (!LIVE && !/^[a-z0-9._-]{3,}$/.test(email)) { err.textContent = 'Username: at least 3 letters or numbers, no spaces.'; return; }
   if (pass.length < 8) { err.textContent = 'The password needs at least 8 characters.'; return; }
+  const branch_ids = role === 'owner' ? [] : checked('nu_b');
+  if (role !== 'owner' && !branch_ids.length) { err.textContent = 'Tick at least one branch they work at.'; return; }
   if (!LIVE) {
     if (USERS[email]) { err.textContent = 'That username is taken.'; return; }
-    USERS[email] = {pass, role: ROLE_LABEL[role]}; saveDemoUsers();
+    USERS[email] = {pass, role: ROLE_LABEL[role], branches: branch_ids}; saveDemoUsers();
   } else {
     btn.disabled = true; btn.textContent = 'Adding...';
-    try { await api('/users', {full_name: name, email, password: pass, role}); }
+    try { await api('/users', {full_name: name, email, password: pass, role, branch_ids}); }
     catch (e) { err.textContent = e.message; return; }
     finally { btn.disabled = false; btn.textContent = 'Add login'; }
   }
@@ -940,8 +1004,96 @@ async function setLoginActive(id, on, ev) {
   catch (e) { btn.disabled = false; alert(e.message); }
 }
 
+// Branches the signed-in person can link a login to: every active branch for the owner,
+// their own branches for a manager.
+const assignable = () => branchList().filter(b => b.active);
+function branchChecks(prefix, on) {
+  const list = assignable();
+  if (!list.length) return '<div class="muted">No branches yet.</div>';
+  return `<div class="bchecks">${list.map(b => `<label><input type="checkbox" class="${prefix}" value="${b.id}" ${on.includes(b.id) ? 'checked' : ''}>${esc(b.name)} <span class="code">${esc(b.code)}</span></label>`).join('')}</div>`;
+}
+const checked = prefix => [...document.querySelectorAll('input.' + prefix + ':checked')].map(x => Number(x.value));
+function drawBranches() {
+  const list = db.branches || [];
+  const count = b => LIVE ? b.active_students : db.students.filter(s => s.branch === b.id && s.status === 'Active').length;
+  const managers = b => LIVE ? b.managers : Object.entries(USERS).filter(([k, u]) => u.role === 'Manager' && !u.off && (u.branches || [1]).includes(b.id)).map(([k]) => k).join(', ');
+  $('blist').innerHTML = `<div class="tablewrap"><table>
+    <thead><tr><th>Branch</th><th class="hm">Address</th><th>Manager</th><th class="n">Active students</th><th>Status</th><th class="n"></th></tr></thead><tbody>
+    ${list.map(b => `<tr>
+      <td class="wrap"><b style="font-weight:600">${esc(b.name)}</b> <span class="code">${esc(b.code)}</span>${b.phone ? `<span class="sub">${esc(b.phone)}</span>` : ''}</td>
+      <td class="hm wrap"><span class="muted">${esc(b.address || '-')}</span></td>
+      <td class="wrap">${esc(managers(b) || '-')}</td><td class="n">${count(b)}</td>
+      <td><span class="tag ${b.active ? 'Active' : 'Left'}">${b.active ? 'Active' : 'Turned off'}</span></td>
+      <td class="n"><button class="sm" onclick="branchModal(${b.id})">Edit</button></td></tr>`).join('')
+      || '<tr><td colspan="6" class="empty">No branches yet.</td></tr>'}
+    </tbody></table></div>`;
+}
+function openModal(html) {
+  closeModal();
+  const m = document.createElement('div');
+  m.className = 'overlay'; m.id = 'modal';
+  m.onclick = e => { if (e.target === m) closeModal(); };
+  m.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`;
+  document.body.appendChild(m);
+  document.addEventListener('keydown', escClose);
+}
+function branchModal(id) {
+  const b = id ? branchById(id) : null;
+  openModal(`<h2>${b ? 'Edit ' + esc(b.name) : 'Add a branch'}</h2>
+    <div class="muted">${b ? 'The branch code stays the same because receipts carry it.' : 'The code is 2 to 5 letters and starts this branch\'s receipt numbers, for example THR-1001. It can\'t be changed later.'}</div>
+    <div class="f"><label>Branch name</label><input id="bn" value="${esc(b ? b.name : '')}" placeholder="e.g. Velachery"></div>
+    <div class="f"><label>Code</label><input id="bc" value="${esc(b ? b.code : '')}" ${b ? 'disabled' : ''} maxlength="5" placeholder="e.g. VEL" style="text-transform:uppercase"></div>
+    <div class="f"><label>Address</label><textarea id="ba" placeholder="Shown on this branch's receipts">${esc(b ? b.address : '')}</textarea></div>
+    <div class="f"><label>Phone (optional)</label><input id="bp" type="tel" value="${esc(b ? b.phone : '')}"></div>
+    ${b ? `<div class="f"><label>Status</label><select id="bs"><option value="1" ${b.active ? 'selected' : ''}>Active</option><option value="0" ${b.active ? '' : 'selected'}>Turned off (no new students)</option></select></div>` : ''}
+    <div class="err" id="berr"></div>
+    <div class="actions"><button onclick="closeModal()">Cancel</button><button class="primary" onclick="saveBranch(${b ? b.id : 0})">${b ? 'Save' : 'Add branch'}</button></div>`);
+  $('bn').focus();
+}
+async function saveBranch(id) {
+  const name = $('bn').value.trim(), code = $('bc').value.trim().toUpperCase(), address = $('ba').value.trim(), phone = $('bp').value.trim(),
+        active = id ? $('bs').value === '1' : true, err = $('berr'), btn = event.target;
+  if (name.length < 2) { err.textContent = 'Enter the branch name.'; return; }
+  if (!id && !/^[A-Z]{2,5}$/.test(code)) { err.textContent = 'The code needs 2 to 5 letters, for example VEL.'; return; }
+  const list = db.branches || [];
+  if (list.some(b => b.id !== id && b.name.toLowerCase() === name.toLowerCase())) { err.textContent = 'A branch with that name already exists.'; return; }
+  if (!id && list.some(b => b.code === code)) { err.textContent = 'The code ' + code + ' is already used.'; return; }
+  if (id && !active && !list.some(b => b.id !== id && b.active)) { err.textContent = 'Keep at least one branch turned on.'; return; }
+  if (LIVE) {
+    try { await liveSave(btn, err, () => id ? api('/branches/' + id, {name, address, phone, active}, 'PUT') : api('/branches', {name, code, address, phone})); }
+    catch (e) { return; }
+  } else {
+    if (id) Object.assign(branchById(id), {name, address, phone, active});
+    else list.push({id: Math.max(0, ...list.map(b => b.id)) + 1, name, code, address, phone, active: true});
+    db.branches = list; save();
+  }
+  closeModal(); showSettings();
+}
+function loginBranches(id) {
+  const u = usersCache.find(x => x.id === id);
+  const mineOnly = !isOwner(), others = (u.branches || []).filter(b => !assignable().some(a => a.id === b));
+  openModal(`<h2>Branches for ${esc(u.name)}</h2>
+    <div class="muted">${ROLE_LABEL[u.role]} · ${u.role === 'manager' ? 'Tick every branch they manage.' : 'Tick the branch they work at.'}
+      Past branches stay in their history for reports.</div>
+    <div class="f">${branchChecks('lb', u.branches || [])}</div>
+    ${mineOnly && others.length ? `<span class="help">They also work at ${others.map(b => esc((branchById(b) || {}).name || '')).join(', ')}, which you don't manage. That stays as it is.</span>` : ''}
+    <div class="err" id="lberr"></div>
+    <div class="actions"><button onclick="closeModal()">Cancel</button><button class="primary" onclick="saveLoginBranches('${esc(id)}')">Save</button></div>`);
+}
+async function saveLoginBranches(id) {
+  const ids = checked('lb'), err = $('lberr'), btn = event.target, u = usersCache.find(x => x.id === id);
+  const keep = (u.branches || []).filter(b => !assignable().some(a => a.id === b));
+  if (!ids.length && !keep.length) { err.textContent = 'Keep at least one branch. To stop someone signing in, turn their login off.'; return; }
+  if (LIVE) {
+    btn.disabled = true; btn.textContent = 'Saving...';
+    try { await api('/users/' + id + '/branches', {branch_ids: ids}, 'PUT'); }
+    catch (e) { err.textContent = e.message; btn.disabled = false; btn.textContent = 'Save'; return; }
+  } else { USERS[id].branches = [...new Set([...ids, ...keep])].sort(); saveDemoUsers(); }
+  closeModal(); drawUsers(); if (isOwner()) drawBranches();
+}
+
 function showStudents() {
-  setHead('Students', 'Every student in one place. Open a profile, or deactivate and reactivate from here.');
+  setHead('Students', 'Every student in one place. Open a profile, or deactivate and reactivate from here.', true);
   $('app').innerHTML = `
   <div class="card">
     <div class="head" style="margin-bottom:14px"><h2 style="margin:0">All students</h2>
@@ -950,7 +1102,7 @@ function showStudents() {
     <div class="sfilters">
       <div><label>Search</label><input id="sq" placeholder="Name, ID, phone or course" oninput="drawStudents()"></div>
       <div><label>Course</label><select id="sc" onchange="drawStudents()"><option value="">All courses</option>
-        ${[...new Set(db.students.map(s => s.course))].sort().map(c => `<option>${esc(c)}</option>`).join('')}</select></div>
+        ${[...new Set(visible().map(s => s.course))].sort().map(c => `<option>${esc(c)}</option>`).join('')}</select></div>
     </div>
     <div class="tablewrap stable"><table>
       <thead><tr><th>Student</th><th>Phone</th><th>Course</th><th>Joining date</th><th>Status</th><th class="n">Balance</th><th class="n">Actions</th></tr></thead>
@@ -962,7 +1114,7 @@ function showStudents() {
 function setSFilter(f) { sFilter = f; drawStudents(); }
 function drawStudents() {
   const q = $('sq').value.trim().toLowerCase(), c = $('sc').value;
-  const base = db.students.filter(s => (!c || s.course === c) &&
+  const base = visible().filter(s => (!c || s.course === c) &&
     (!q || [s.name, s.id, s.phone, s.course].join(' ').toLowerCase().includes(q)));
   const groups = [['Active', 'Active', s => s.status === 'Active'], ['Left', 'Left', s => s.status === 'Left'],
                   ['Pending', 'Balance pending', s => s.status === 'Active' && balanceOf(s) > 0], ['All', 'All', () => true]];
@@ -974,7 +1126,7 @@ function drawStudents() {
       ? `<button class="sm" onclick="event.stopPropagation();reactivate('${s.id}')">Reactivate</button>`
       : `<button class="sm danger" onclick="event.stopPropagation();deactivate('${s.id}')">Deactivate</button>`) : ''}</div>`;
   const bal = s => `<span class="${balanceOf(s) > 0 ? 'neg' : 'pos'}">${fmt(balanceOf(s))}</span>`;
-  const sub = s => s.status === 'Left' ? `Left ${showDate(s.leftDate)}` : s.id;
+  const sub = s => (s.status === 'Left' ? `Left ${showDate(s.leftDate)}` : s.id) + (multiBranch() ? ' · ' + esc(bCode(s)) : '');
   $('srows').innerHTML = list.map(s => `
     <tr class="click" onclick="showDetail('${s.id}')">
       <td><div class="who-cell"><div class="mini ${s.status === 'Left' ? 'off' : ''}">${esc(s.name[0].toUpperCase())}</div>
@@ -987,15 +1139,15 @@ function drawStudents() {
       <div class="top"><div class="who-cell"><div class="mini ${s.status === 'Left' ? 'off' : ''}">${esc(s.name[0].toUpperCase())}</div>
         <div><b style="font-weight:600">${esc(s.name)}</b><span class="sub">${sub(s)}</span></div></div>
         <span class="tag ${s.status}">${s.status}</span></div>
-      <div class="meta"><div><small>Course</small>${esc(s.course)}</div><div><small>Phone</small>${esc(s.phone || '-')}</div>
+      <div class="meta"><div><small>Course</small>${esc(s.course)}</div><div><small>${multiBranch() ? 'Branch' : 'Phone'}</small>${multiBranch() ? esc(bName(s)) : esc(s.phone || '-')}</div>
         <div><small>Joining date</small>${joinCell(s)}</div><div><small>Balance</small>${bal(s)}</div></div>
       ${acts(s)}
     </div>`).join('') || '<div class="empty">No students match.</div>';
 }
 
 function showPayments(sel) {
-  setHead('Payments', 'Record a fee payment. It is applied to the earliest unpaid term first.');
-  const list = db.students.filter(s => s.status === 'Active' && balanceOf(s) > 0);
+  setHead('Payments', 'Record a fee payment. It is applied to the earliest unpaid term first.', true);
+  const list = visible().filter(s => s.status === 'Active' && balanceOf(s) > 0);
   if (!sel || !list.some(s => s.id === sel)) sel = list[0] && list[0].id;
   const msg = lastMsg; lastMsg = '';
   $('app').innerHTML = `
@@ -1004,7 +1156,7 @@ function showPayments(sel) {
   ${list.length ? `
     <div style="max-width:520px;margin-bottom:20px"><label>Student</label>
       <select id="ps" onchange="showPayments(this.value)">
-      ${list.map(s => `<option value="${s.id}" ${s.id === sel ? 'selected' : ''}>${esc(s.name)} (${s.id}), balance ${fmt(balanceOf(s))}</option>`).join('')}
+      ${list.map(s => `<option value="${s.id}" ${s.id === sel ? 'selected' : ''}>${esc(s.name)} (${s.id}${multiBranch() ? ', ' + esc(bCode(s)) : ''}), balance ${fmt(balanceOf(s))}</option>`).join('')}
       </select></div>
     <div id="pbox"></div>`
   : '<div class="empty">No active students with a balance.</div>'}
@@ -1063,6 +1215,7 @@ function showAdd() {
         <div class="s2"><label>Student name</label><input id="n" placeholder="e.g. Ravi Kumar"></div>
         <div class="s2"><label>Phone</label><input id="sphone" type="tel" placeholder="e.g. 98765 43210"></div>
         <div class="s2"><label>Email (Gmail)</label><input id="em" type="email" placeholder="e.g. ravi@gmail.com"></div>
+        ${enrollBranchField()}
         <div class="sec">Course and fees</div>
         <div class="s3"><label>Course</label><input id="co" list="courses" placeholder="Choose or type a course" oninput="drawPreview()">
           <datalist id="courses">${courses.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
@@ -1077,6 +1230,20 @@ function showAdd() {
     <div class="card prevcard"><h2>Installment preview</h2><div id="prev"></div></div>
   </div>`;
   drawPreview();
+}
+// Branches a new student can join: active ones this login works at.
+const enrollBranches = () => branchList().filter(b => b.active);
+function enrollBranchField() {
+  const list = enrollBranches();
+  if (list.length <= 1) return list.length ? `<div class="s2"><label>Branch</label><input value="${esc(list[0].name)}" disabled></div>` : '';
+  const pick = list.some(b => String(b.id) === String(curBranch)) ? String(curBranch) : '';
+  return `<div class="s2"><label>Branch</label><select id="eb"><option value="">Choose branch</option>
+    ${list.map(b => `<option value="${b.id}" ${String(b.id) === pick ? 'selected' : ''}>${esc(b.name)} (${esc(b.code)})</option>`).join('')}</select></div>`;
+}
+function enrollBranchValue() {
+  const list = enrollBranches();
+  if (list.length === 1) return list[0].id;
+  return $('eb') && $('eb').value ? Number($('eb').value) : null;
 }
 function drawPreview() {
   const total = Number($('tf').value), terms = Number($('nt').value), iv = Number($('iv').value), jd = $('jd').value;
@@ -1100,6 +1267,8 @@ function saveStudent() {
   if (!(terms >= 1) || terms > 24 || !jd) { $('err').textContent = 'Check the installments and joining date.'; return; }
   const email = $('em').value.trim();
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { $('err').textContent = 'Enter a valid email address.'; return; }
+  const branch = enrollBranchValue();
+  if (!branch) { $('err').textContent = enrollBranches().length ? 'Choose the branch.' : 'Your login isn\'t linked to a branch yet. Ask the owner.'; return; }
   if (LIVE) {
     const btn = event.target;
     liveSave(btn, $('err'), async () => {
@@ -1109,11 +1278,11 @@ function saveStudent() {
         c = await api('/courses', {name: course, default_fee: total});
       }
       return api('/enroll', {name, phone: $('sphone').value.trim() || null, email: email || null, course_id: c.id,
-        total_fee: total, installments: terms, months_between: Number($('iv').value), start_date: jd});
+        total_fee: total, installments: terms, months_between: Number($('iv').value), start_date: jd, branch_id: branch});
     }).then(r => { tab = 'students'; render(); showDetail('STU-' + String(r.student_id).padStart(4, '0')); }, () => {});
     return;
   }
-  const s = newStudent(name, $('sphone').value.trim(), course, total, terms, Number($('iv').value), jd);
+  const s = newStudent(name, $('sphone').value.trim(), course, total, terms, Number($('iv').value), jd, branch);
   s.email = email; db.students.push(s); save(); tab = 'students'; render(); showDetail(s.id);
 }
 
@@ -1197,14 +1366,14 @@ const RED = [192, 50, 42], GREEN = [20, 128, 74];
 
 function exportReportPdf() {
   const list = filtered(), st = $('st').value, pf = $('pf').value, q = $('q').value.trim();
-  const sub = 'Status: ' + st + '  |  Fees: ' + (pf === 'all' ? 'All' : 'Balance pending') + (q ? '  |  Search: ' + q : '');
+  const sub = (curBranchName() ? 'Branch: ' + curBranchName() + '  |  ' : '') + 'Status: ' + st + '  |  Fees: ' + (pf === 'all' ? 'All' : 'Balance pending') + (q ? '  |  Search: ' + q : '');
   withPdf(doc => {
     let y = pdfHeader(doc, 'All students report', sub);
     const T = list.reduce((x, s) => x + s.total, 0), P = list.reduce((x, s) => x + paidOf(s), 0);
     y = summaryBoxes(doc, y, [['Students', list.length], ['Total fee', rs(T)], ['Collected', rs(P), GREEN], ['Balance', rs(T - P), RED]]);
     doc.autoTable({...tableStyle, startY: y,
       head: [['ID', 'Student', 'Course', 'Status', 'Total fee', 'Paid', 'Balance', 'Next due']],
-      body: list.map(s => { const nd = nextDue(s); return [s.id, s.name + (s.phone ? '\n' + s.phone : ''), s.course, s.status,
+      body: list.map(s => { const nd = nextDue(s); return [s.id + (multiBranch() ? '\n' + bCode(s) : ''), s.name + (s.phone ? '\n' + s.phone : ''), s.course, s.status,
         rs(s.total), rs(paidOf(s)), rs(balanceOf(s)), nd ? showDate(nd.due) : '-']; }),
       foot: [['', 'Total (' + list.length + ')', '', '', rs(T), rs(P), rs(T - P), '']],
       columnStyles: {0: {cellWidth: 18}, 4: {halign: 'right'}, 5: {halign: 'right'}, 6: {halign: 'right'}, 7: {cellWidth: 22}},
@@ -1224,7 +1393,7 @@ function exportStudentPdf(id) {
     let y = pdfHeader(doc, 'Student fee report', s.id + '  |  ' + s.course);
     doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.text(s.name, 14, y + 1);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...MUTED);
-    const info = [s.id, s.phone, s.email, (s.joined > today() ? 'Joins ' : 'Joined ') + showDate(s.joined), 'Status: ' + s.status].filter(Boolean).join('   |   ');
+    const info = [s.id, s.phone, s.email, (s.joined > today() ? 'Joins ' : 'Joined ') + showDate(s.joined), bName(s) ? 'Branch: ' + bName(s) : '', 'Status: ' + s.status].filter(Boolean).join('   |   ');
     doc.text(info, 14, y + 7);
     y += 12;
     if (left) { doc.text('Left on ' + showDate(s.leftDate) + ': ' + (s.leftReason || '') + ' (by ' + s.deactivatedBy + ')', 14, y); y += 6; }
@@ -1387,11 +1556,11 @@ function receiptModal(id, receipt, justSaved) {
 // ---------- Transactions: every payment with its receipt number ----------
 function allPayments() {
   const out = [];
-  db.students.forEach(s => s.payments.forEach(p => out.push({s, p})));
+  visible().forEach(s => s.payments.forEach(p => out.push({s, p})));
   return out.sort((a, b) => (b.p.date > a.p.date ? 1 : b.p.date < a.p.date ? -1 : String(b.p.receipt).localeCompare(String(a.p.receipt), 'en', {numeric: true})));
 }
 function showTransactions() {
-  setHead('Reports', 'Every payment received, newest first, with its receipt number.');
+  setHead('Reports', 'Every payment received, newest first, with its receipt number.', true);
   const modes = ['UPI', 'Cash', 'Card', 'Bank transfer'];
   $('app').innerHTML = `${reportTabs()}
   <div class="card">
@@ -1420,7 +1589,7 @@ function txFiltered() {
 }
 function txSub() {
   const from = $('tfrom').value, to = $('tto').value, mode = $('tmode').value, q = $('tq').value.trim();
-  return [from || to ? 'Dates: ' + (from ? showDate(from) : 'start') + ' to ' + (to ? showDate(to) : 'today') : 'All dates',
+  return [curBranchName() ? 'Branch: ' + curBranchName() : '', from || to ? 'Dates: ' + (from ? showDate(from) : 'start') + ' to ' + (to ? showDate(to) : 'today') : 'All dates',
           'Mode: ' + (mode || 'All'), q ? 'Search: ' + q : ''].filter(Boolean).join('  |  ');
 }
 function drawTx() {
@@ -1428,7 +1597,7 @@ function drawTx() {
   list.forEach(o => byMode[o.p.mode] = r2((byMode[o.p.mode] || 0) + Number(o.p.amount)));
   $('txrows').innerHTML = list.map(({s, p}) => `<tr class="click" onclick="matchMedia('(max-width:600px)').matches ? receiptModal('${s.id}','${p.receipt}') : showDetail('${s.id}')">
       <td>${showDate(p.date)}</td><td><b>${esc(p.receipt)}</b></td>
-      <td class="wrap">${esc(s.name)}<span class="sub">${s.id} · ${esc(s.course)}<span class="mo"> · ${esc(p.mode)}</span></span></td>
+      <td class="wrap">${esc(s.name)}<span class="sub">${s.id}${multiBranch() ? ' · ' + esc(bCode(s)) : ''} · ${esc(s.course)}<span class="mo"> · ${esc(p.mode)}</span></span></td>
       <td class="hm">${esc(p.mode)}</td><td class="hm">${!p.by || p.by === 'seed' ? '-' : esc(p.by)}</td>
       <td class="n">${fmt(p.amount)}</td>
       <td class="n noprint hm"><button class="sm" onclick="event.stopPropagation();receiptModal('${s.id}','${p.receipt}')">Receipt</button></td></tr>`).join('')
@@ -1437,8 +1606,8 @@ function drawTx() {
   $('txmodes').textContent = Object.keys(byMode).length ? 'By mode: ' + Object.entries(byMode).map(([m, v]) => m + ' ' + fmt(v)).join('  ·  ') : '';
 }
 function exportTxCsv() {
-  const rows = [['Date', 'Receipt no', 'Student ID', 'Name', 'Course', 'Mode', 'Received by', 'Amount']];
-  txFiltered().forEach(({s, p}) => rows.push([p.date, p.receipt, s.id, s.name, s.course, p.mode, !p.by || p.by === 'seed' ? '' : p.by, p.amount]));
+  const rows = [['Date', 'Receipt no', 'Student ID', 'Name', 'Branch', 'Course', 'Mode', 'Received by', 'Amount']];
+  txFiltered().forEach(({s, p}) => rows.push([p.date, p.receipt, s.id, s.name, bName(s), s.course, p.mode, !p.by || p.by === 'seed' ? '' : p.by, p.amount]));
   const csv = rows.map(r => r.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], {type: 'text/csv'}));
@@ -1455,7 +1624,7 @@ function exportTxPdf() {
     y = summaryBoxes(doc, y, boxes);
     doc.autoTable({...tableStyle, startY: y,
       head: [['Date', 'Receipt no.', 'Student', 'Course', 'Mode', 'Received by', 'Amount']],
-      body: list.map(({s, p}) => [showDate(p.date), p.receipt, s.name + '\n' + s.id, s.course, p.mode, !p.by || p.by === 'seed' ? '-' : p.by, rs(p.amount)]),
+      body: list.map(({s, p}) => [showDate(p.date), p.receipt, s.name + '\n' + s.id + (multiBranch() ? ' | ' + bCode(s) : ''), s.course, p.mode, !p.by || p.by === 'seed' ? '-' : p.by, rs(p.amount)]),
       foot: [['Total (' + list.length + ')', '', '', '', '', '', rs(total)]],
       columnStyles: {0: {cellWidth: 22}, 1: {cellWidth: 20}, 6: {halign: 'right'}},
       didParseCell: d => { if (d.column.index === 6) d.cell.styles.halign = 'right'; }});

@@ -10,6 +10,31 @@ create table profiles (
   active    boolean not null default true
 );
 
+-- Branches of the institute. The code is used in receipt numbers (e.g. THR-1001).
+create table branches (
+  id         bigint generated always as identity primary key,
+  name       text not null unique,
+  code       text not null unique check (code ~ '^[A-Z]{2,5}$'),
+  address    text,
+  phone      text,
+  active     boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+-- Which branches a manager or staff login works at, with dates so reports can credit
+-- each manager for the time they ran a branch. Owners need no rows; they see everything.
+create table user_branches (
+  id        bigint generated always as identity primary key,
+  user_id   uuid not null references profiles(id) on delete cascade,
+  branch_id bigint not null references branches(id),
+  from_date date not null default current_date,
+  to_date   date,
+  check (to_date is null or to_date >= from_date)
+);
+create index user_branches_user_idx on user_branches (user_id);
+create index user_branches_branch_idx on user_branches (branch_id);
+create unique index user_branches_open_idx on user_branches (user_id, branch_id) where to_date is null;
+
 create table courses (
   id          bigint generated always as identity primary key,
   name        text not null unique,
@@ -23,6 +48,7 @@ create table students (
   phone          text,
   email          text,
   guardian_name  text,
+  branch_id      bigint not null references branches(id),
   joined_on      date not null default current_date,
   status         text not null default 'Active' check (status in ('Active', 'Left')),
   left_on        date,
@@ -70,6 +96,7 @@ create index on fee_schedule (enrollment_id);
 create index on payments (enrollment_id);
 create index on payments (paid_date);
 create index on students (status);
+create index students_branch_idx on students (branch_id);
 
 -- Term status: Paid, Partial, Due (within 15 days), Overdue, Upcoming, Cancelled.
 -- A payment is applied to the earliest unpaid term first.
@@ -108,7 +135,8 @@ select e.id as enrollment_id,
        e.total_fee - coalesce(sum(p.amount), 0) as balance,
        (select min(v.due_date) from vw_term_status v
          where v.enrollment_id = e.id
-           and v.status in ('Overdue', 'Partial', 'Due', 'Upcoming')) as next_due
+           and v.status in ('Overdue', 'Partial', 'Due', 'Upcoming')) as next_due,
+       s.branch_id
 from enrollments e
 join students s on s.id = e.student_id
 join courses c  on c.id = e.course_id
@@ -123,11 +151,16 @@ alter table students     enable row level security;
 alter table enrollments  enable row level security;
 alter table fee_schedule enable row level security;
 alter table payments     enable row level security;
+alter table branches     enable row level security;
+alter table user_branches enable row level security;
 
 revoke all on all tables    in schema public from anon, authenticated;
 revoke all on all sequences in schema public from anon, authenticated;
 alter default privileges in schema public revoke all on tables    from anon, authenticated;
 alter default privileges in schema public revoke all on sequences from anon, authenticated;
+
+insert into branches (name, code, address) values
+  ('Thoraipakkam', 'THR', 'First floor, Neela Arcade, No. 7, 200 Feet Radial Rd, Thoraipakkam, Chennai, Tamil Nadu 600097');
 
 insert into courses (name, default_fee) values
   ('Full Stack Development', 60000),
@@ -138,3 +171,4 @@ insert into courses (name, default_fee) values
 -- Then give that user a role (copy the user's UUID):
 --   insert into profiles (id, full_name, role)
 --   values ('PASTE-USER-UUID', 'Your name', 'owner');
+-- Add more branches, and link manager and staff logins to them, from the app's Settings tab.

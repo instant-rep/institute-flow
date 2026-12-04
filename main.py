@@ -62,6 +62,46 @@ class User(BaseModel):
     id: str
     name: str
     role: str
+    # Branches this login works at now. Owners see every branch, so theirs is left empty.
+    branches: list[int] = []
+
+    @property
+    def all_branches(self) -> bool:
+        return self.role == "owner"
+
+    def sees(self, branch_id: int) -> bool:
+        return self.all_branches or branch_id in self.branches
+
+    def scope(self, branch: Optional[int] = None) -> dict:
+        """SQL parameters for "(%(all_br)s or x.branch_id = any(%(br)s::bigint[]))".
+        branch narrows to one branch (the screen's branch switcher)."""
+        if branch is not None:
+            if not self.sees(branch):
+                raise HTTPException(403, "You don't have access to that branch.")
+            return {"all_br": False, "br": [branch]}
+        return {"all_br": self.all_branches, "br": self.branches}
+
+
+IN_SCOPE = "(%(all_br)s or {col} = any(%(br)s::bigint[]))"
+
+
+def in_scope(col: str = "s.branch_id") -> str:
+    return IN_SCOPE.format(col=col)
+
+
+def open_branches(conn, uid: str) -> list[int]:
+    return [r["branch_id"] for r in conn.execute(
+        "select branch_id from user_branches where user_id = %s::uuid and to_date is null order by branch_id",
+        (uid,),
+    ).fetchall()]
+
+
+def check_student(conn, user: "User", student_id: int) -> dict:
+    """The student, if this login may see them; otherwise "not found"."""
+    s = conn.execute("select id, status, branch_id from students where id = %s", (student_id,)).fetchone()
+    if not s or not user.sees(s["branch_id"]):
+        raise HTTPException(404, "Student not found.")
+    return s
 
 
 def current_user(creds: Optional[HTTPAuthorizationCredentials] = Depends(bearer)) -> User:
@@ -83,11 +123,12 @@ def current_user(creds: Optional[HTTPAuthorizationCredentials] = Depends(bearer)
         p = conn.execute(
             "select full_name, role, active from profiles where id = %s::uuid", (uid,)
         ).fetchone()
+        branches = open_branches(conn, uid) if p and p["role"] != "owner" else []
     if not p:
         raise HTTPException(403, "Your account has no access yet. Ask the owner to add you.")
     if not p["active"]:
         raise HTTPException(403, "Your login has been turned off. Ask the owner.")
-    return User(id=uid, name=p["full_name"], role=p["role"])
+    return User(id=uid, name=p["full_name"], role=p["role"], branches=branches)
 
 
 def require(*roles: str):
@@ -132,6 +173,85 @@ def add_course(body: CourseIn, user: User = Depends(require(*MANAGEMENT))):
         ).fetchone()
 
 
+# ---------- branches ----------
+
+class BranchIn(BaseModel):
+    name: str = Field(min_length=2, max_length=60)
+    code: str = Field(pattern=r"^[A-Za-z]{2,5}$")
+    address: Optional[str] = Field(default=None, max_length=300)
+    phone: Optional[str] = Field(default=None, max_length=30)
+
+
+class BranchEdit(BaseModel):
+    name: str = Field(min_length=2, max_length=60)
+    address: Optional[str] = Field(default=None, max_length=300)
+    phone: Optional[str] = Field(default=None, max_length=30)
+    active: bool = True
+
+
+BRANCH_COLS = """b.id, b.name, b.code, coalesce(b.address, '') as address, coalesce(b.phone, '') as phone, b.active,
+       (select count(*) from students s where s.branch_id = b.id and s.status = 'Active') as active_students,
+       coalesce((select string_agg(p.full_name, ', ' order by p.full_name) from user_branches ub
+                 join profiles p on p.id = ub.user_id
+                 where ub.branch_id = b.id and ub.to_date is null and p.role = 'manager' and p.active), '') as managers"""
+
+
+def list_branches_for(conn, user: User) -> list[dict]:
+    return conn.execute(
+        f"select {BRANCH_COLS} from branches b where " + in_scope("b.id") + " order by b.active desc, b.name",
+        user.scope(),
+    ).fetchall()
+
+
+@app.get("/branches")
+def list_branches(user: User = Depends(current_user)):
+    with pool.connection() as conn:
+        return list_branches_for(conn, user)
+
+
+def clean(v: Optional[str]) -> Optional[str]:
+    return v.strip() or None if v else None
+
+
+@app.post("/branches", status_code=201)
+def add_branch(body: BranchIn, user: User = Depends(require("owner"))):
+    code = body.code.upper()
+    with pool.connection() as conn:
+        clash = conn.execute(
+            "select name, code from branches where lower(name) = lower(%s) or code = %s",
+            (body.name.strip(), code),
+        ).fetchone()
+        if clash:
+            raise HTTPException(409, "A branch with that name already exists." if clash["code"] != code
+                                else f"The code {code} is already used by {clash['name']}.")
+        bid = conn.execute(
+            "insert into branches (name, code, address, phone) values (%s, %s, %s, %s) returning id",
+            (body.name.strip(), code, clean(body.address), clean(body.phone)),
+        ).fetchone()["id"]
+        return conn.execute(f"select {BRANCH_COLS} from branches b where b.id = %s", (bid,)).fetchone()
+
+
+@app.put("/branches/{branch_id}")
+def edit_branch(branch_id: int, body: BranchEdit, user: User = Depends(require("owner"))):
+    """Name, address, phone and on/off. The code stays fixed because receipts carry it."""
+    with pool.connection() as conn:
+        if conn.execute(
+            "select 1 from branches where lower(name) = lower(%s) and id <> %s", (body.name.strip(), branch_id)
+        ).fetchone():
+            raise HTTPException(409, "A branch with that name already exists.")
+        if not body.active and conn.execute(
+            "select count(*) as n from branches where active and id <> %s", (branch_id,)
+        ).fetchone()["n"] == 0:
+            raise HTTPException(409, "Keep at least one branch turned on.")
+        done = conn.execute(
+            "update branches set name = %s, address = %s, phone = %s, active = %s where id = %s returning id",
+            (body.name.strip(), clean(body.address), clean(body.phone), body.active, branch_id),
+        ).fetchone()
+        if not done:
+            raise HTTPException(404, "Branch not found.")
+        return conn.execute(f"select {BRANCH_COLS} from branches b where b.id = %s", (branch_id,)).fetchone()
+
+
 # ---------- enroll ----------
 
 class EnrollIn(BaseModel):
@@ -146,6 +266,23 @@ class EnrollIn(BaseModel):
     installments: int = Field(ge=1, le=24)
     months_between: int = Field(ge=1, le=12)
     start_date: date = Field(default_factory=date.today)
+    # Branch for a new student. Can be left out when the login works at one branch only.
+    branch_id: Optional[int] = None
+
+
+def pick_branch(conn, user: User, branch_id: Optional[int]) -> int:
+    """The branch a new student joins: the one chosen, or the only one this login can use."""
+    usable = [r["id"] for r in conn.execute(
+        "select b.id from branches b where b.active and " + in_scope("b.id") + " order by b.id", user.scope()
+    ).fetchall()]
+    if branch_id is None:
+        if len(usable) == 1:
+            return usable[0]
+        raise HTTPException(422, "Choose the branch." if usable else
+                            "Your login isn't linked to a branch yet. Ask the owner.")
+    if branch_id not in usable:
+        raise HTTPException(403, "You can't add students to that branch.")
+    return branch_id
 
 
 @app.post("/enroll", status_code=201)
@@ -161,20 +298,17 @@ def enroll(body: EnrollIn, user: User = Depends(require(*ALL_ROLES))):
 
     with pool.connection() as conn:  # one transaction: all rows are saved, or none
         if body.student_id:
-            s = conn.execute(
-                "select id, status from students where id = %s", (body.student_id,)
-            ).fetchone()
-            if not s:
-                raise HTTPException(404, "Student not found.")
+            s = check_student(conn, user, body.student_id)
             if s["status"] != "Active":
                 raise HTTPException(409, "This student has left. Reactivate them first.")
             sid = s["id"]
         else:
+            bid = pick_branch(conn, user, body.branch_id)
             sid = conn.execute(
-                """insert into students (name, phone, email, guardian_name, joined_on, created_by)
-                   values (%s, %s, %s, %s, %s, %s::uuid) returning id""",
+                """insert into students (name, phone, email, guardian_name, joined_on, created_by, branch_id)
+                   values (%s, %s, %s, %s, %s, %s::uuid, %s) returning id""",
                 (body.name.strip(), body.phone, body.email, body.guardian_name,
-                 body.start_date, user.id),
+                 body.start_date, user.id, bid),
             ).fetchone()["id"]
 
         if not conn.execute(
@@ -218,12 +352,12 @@ def add_payment(body: PaymentIn, user: User = Depends(require(*ALL_ROLES))):
     with pool.connection() as conn:
         # Lock this enrollment so two people can't overpay at the same moment.
         e = conn.execute(
-            """select e.total_fee, e.status, s.status as student_status
+            """select e.total_fee, e.status, s.status as student_status, s.branch_id
                from enrollments e join students s on s.id = e.student_id
                where e.id = %s for update of e""",
             (body.enrollment_id,),
         ).fetchone()
-        if not e:
+        if not e or not user.sees(e["branch_id"]):
             raise HTTPException(404, "Enrollment not found.")
         if e["status"] != "Active" or e["student_status"] != "Active":
             raise HTTPException(409, "This student isn't active. Reactivate them to record payments.")
@@ -269,13 +403,13 @@ def email_receipt(body: ReceiptEmailIn, user: User = Depends(require(*ALL_ROLES)
         raise HTTPException(422, "The receipt file is damaged. Try again.")
     with pool.connection() as conn:
         p = conn.execute(
-            """select p.receipt_no, p.amount, p.paid_date, s.name, c.name as course
+            """select p.receipt_no, p.amount, p.paid_date, s.name, c.name as course, s.branch_id
                from payments p join enrollments e on e.id = p.enrollment_id
                join students s on s.id = e.student_id join courses c on c.id = e.course_id
                where p.receipt_no = %s""",
             (body.receipt_no,),
         ).fetchone()
-    if not p:
+    if not p or not user.sees(p["branch_id"]):
         raise HTTPException(404, "Receipt not found.")
 
     msg = EmailMessage()
@@ -310,7 +444,7 @@ def email_receipt(body: ReceiptEmailIn, user: User = Depends(require(*ALL_ROLES)
 
 # ---------- students and reports ----------
 
-def student_rows(conn, q: str, status: str, pending_only: bool):
+def student_rows(conn, user: User, q: str, status: str, pending_only: bool, branch: Optional[int] = None):
     return conn.execute(
         """select enrollment_id, student_id,
                   'STU-' || lpad(student_id::text, 4, '0') as student_code,
@@ -320,8 +454,9 @@ def student_rows(conn, q: str, status: str, pending_only: bool):
            where (%(st)s = 'All' or student_status = %(st)s)
              and (%(q)s = '' or name ilike %(like)s or course ilike %(like)s)
              and (not %(pend)s or balance > 0)
+             and (%(all_br)s or branch_id = any(%(br)s::bigint[]))
            order by name, enrollment_id""",
-        {"st": status, "q": q.strip(), "like": f"%{q.strip()}%", "pend": pending_only},
+        {"st": status, "q": q.strip(), "like": f"%{q.strip()}%", "pend": pending_only, **user.scope(branch)},
     ).fetchall()
 
 
@@ -330,11 +465,12 @@ def list_students(
     q: str = "",
     status: Literal["Active", "Left", "All"] = "Active",
     pending_only: bool = False,
+    branch: Optional[int] = None,
     user: User = Depends(current_user),
 ):
     """All-students report, one row per enrollment, with totals."""
     with pool.connection() as conn:
-        rows = student_rows(conn, q, status, pending_only)
+        rows = student_rows(conn, user, q, status, pending_only, branch)
     return {
         "rows": rows,
         "totals": {
@@ -349,11 +485,14 @@ def list_students(
 def student_report(student_id: int, user: User = Depends(current_user)):
     """Student-wise report: fee, installment schedule, payment history, balance."""
     with pool.connection() as conn:
+        check_student(conn, user, student_id)
         s = conn.execute(
             """select s.id, 'STU-' || lpad(s.id::text, 4, '0') as student_code,
                       s.name, s.phone, s.email, s.guardian_name, s.joined_on,
-                      s.status, s.left_on, s.left_reason, d.full_name as deactivated_by
+                      s.status, s.left_on, s.left_reason, d.full_name as deactivated_by,
+                      b.name as branch, b.code as branch_code
                from students s left join profiles d on d.id = s.deactivated_by
+               join branches b on b.id = s.branch_id
                where s.id = %s""",
             (student_id,),
         ).fetchone()
@@ -384,10 +523,11 @@ def export_csv(
     q: str = "",
     status: Literal["Active", "Left", "All"] = "Active",
     pending_only: bool = False,
+    branch: Optional[int] = None,
     user: User = Depends(require(*ALL_ROLES)),
 ):
     with pool.connection() as conn:
-        rows = student_rows(conn, q, status, pending_only)
+        rows = student_rows(conn, user, q, status, pending_only, branch)
     out = io.StringIO()
     w = csv.writer(out)
     w.writerow(["ID", "Name", "Phone", "Course", "Status", "Total fee", "Paid", "Balance", "Next due"])
@@ -405,31 +545,41 @@ def export_csv(
 def bootstrap(user: User = Depends(current_user)):
     """Everything the screen needs in one call: courses, and each student with their
     latest enrollment, its installment schedule and payment history."""
+    sc = user.scope()
     with pool.connection() as conn:
         courses = conn.execute(
             "select id, name, default_fee from courses where active order by name"
         ).fetchall()
+        branches = list_branches_for(conn, user)
         students = conn.execute(
             """select s.id as sid, 'STU-' || lpad(s.id::text, 4, '0') as id,
                       s.name, coalesce(s.phone, '') as phone, coalesce(s.email, '') as email,
                       s.joined_on as joined, s.status, s.left_on as "leftDate",
                       s.left_reason as "leftReason", d.full_name as "deactivatedBy",
-                      e.id as eid, c.name as course, e.total_fee as total, e.start_date
+                      e.id as eid, c.name as course, e.total_fee as total, e.start_date,
+                      s.branch_id as branch
                from students s
                join lateral (select * from enrollments e where e.student_id = s.id
                              order by e.id desc limit 1) e on true
                join courses c on c.id = e.course_id
                left join profiles d on d.id = s.deactivated_by
-               order by s.id"""
+               where (%(all_br)s or s.branch_id = any(%(br)s::bigint[]))
+               order by s.id""", sc
         ).fetchall()
         schedule = conn.execute(
-            "select enrollment_id, term_no as term, due_date as due, amount from fee_schedule order by enrollment_id, term_no"
+            """select fs.enrollment_id, fs.term_no as term, fs.due_date as due, fs.amount
+               from fee_schedule fs join enrollments e on e.id = fs.enrollment_id
+               join students s on s.id = e.student_id
+               where (%(all_br)s or s.branch_id = any(%(br)s::bigint[]))
+               order by fs.enrollment_id, fs.term_no""", sc
         ).fetchall()
         payments = conn.execute(
             """select p.enrollment_id, p.paid_date as date, p.receipt_no as receipt, p.mode,
                       p.amount, coalesce(r.full_name, '') as by
                from payments p left join profiles r on r.id = p.received_by
-               order by p.enrollment_id, p.paid_date, p.id"""
+               join enrollments e on e.id = p.enrollment_id join students s on s.id = e.student_id
+               where (%(all_br)s or s.branch_id = any(%(br)s::bigint[]))
+               order by p.enrollment_id, p.paid_date, p.id""", sc
         ).fetchall()
     by_e_sched, by_e_pay = {}, {}
     for t in schedule:
@@ -439,7 +589,8 @@ def bootstrap(user: User = Depends(current_user)):
     for s in students:
         s["schedule"] = by_e_sched.get(s["eid"], [])
         s["payments"] = by_e_pay.get(s["eid"], [])
-    return {"courses": courses, "students": students}
+    return {"courses": courses, "branches": branches, "students": students,
+            "my_branches": user.branches}
 
 
 # ---------- deactivate and reactivate ----------
@@ -452,6 +603,7 @@ class DeactivateIn(BaseModel):
 @app.post("/students/{student_id}/deactivate")
 def deactivate(student_id: int, body: DeactivateIn, user: User = Depends(require(*MANAGEMENT))):
     with pool.connection() as conn:
+        check_student(conn, user, student_id)
         done = conn.execute(
             """update students set status = 'Left', left_on = %s, left_reason = %s,
                       deactivated_by = %s::uuid
@@ -474,6 +626,7 @@ def deactivate(student_id: int, body: DeactivateIn, user: User = Depends(require
 @app.post("/students/{student_id}/reactivate")
 def reactivate(student_id: int, user: User = Depends(require(*MANAGEMENT))):
     with pool.connection() as conn:
+        check_student(conn, user, student_id)
         done = conn.execute(
             """update students set status = 'Active', left_on = null, left_reason = null,
                       deactivated_by = null
@@ -497,6 +650,12 @@ class NewUserIn(BaseModel):
     email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     password: str = Field(min_length=8)
     role: Literal["owner", "manager", "staff"] = "staff"
+    # Branches for a manager or staff login (owners see every branch).
+    branch_ids: list[int] = []
+
+
+class BranchesIn(BaseModel):
+    branch_ids: list[int]
 
 
 class PasswordIn(BaseModel):
@@ -536,32 +695,88 @@ def admin_auth(method: str, path: str, body: Optional[dict] = None) -> dict:
     return r.json() if r.content else {}
 
 
-def check_can_manage(user: User, target_role: str):
+def check_can_manage(user: User, target_role: str, target_branches: Optional[list[int]] = None):
     if user.role != "owner" and target_role != "staff":
         raise HTTPException(403, "Only the owner can manage owner and manager logins.")
+    # A manager looks after staff at their own branches only.
+    if user.role == "manager" and target_branches is not None and not set(target_branches) & set(user.branches):
+        raise HTTPException(403, "That staff login works at a branch you don't manage.")
 
 
 def target_profile(conn, uid: str) -> dict:
     p = conn.execute("select id, role, active from profiles where id = %s::uuid", (uid,)).fetchone()
     if not p:
         raise HTTPException(404, "Login not found.")
+    p["branches"] = open_branches(conn, uid)
     return p
+
+
+def valid_branches(conn, user: User, wanted: list[int]) -> list[int]:
+    """Branch ids a login may be linked to by this person: active branches, and for a
+    manager only the branches they manage."""
+    wanted = sorted(set(wanted))
+    ok = {r["id"] for r in conn.execute(
+        "select b.id from branches b where b.active and b.id = any(%s::bigint[])", (wanted,)
+    ).fetchall()}
+    if set(wanted) - ok:
+        raise HTTPException(422, "One of those branches doesn't exist or is turned off.")
+    if not user.all_branches and set(wanted) - set(user.branches):
+        raise HTTPException(403, "You can only add people to branches you manage.")
+    return wanted
+
+
+def set_branches(conn, uid: str, keep: list[int]):
+    """Make keep the person's current branches. Ended links keep their dates for reports;
+    a link made today and removed today is simply deleted."""
+    conn.execute(
+        """delete from user_branches where user_id = %s::uuid and to_date is null
+             and from_date >= current_date and not (branch_id = any(%s::bigint[]))""",
+        (uid, keep),
+    )
+    conn.execute(
+        """update user_branches set to_date = current_date - 1
+           where user_id = %s::uuid and to_date is null and not (branch_id = any(%s::bigint[]))""",
+        (uid, keep),
+    )
+    conn.execute(
+        """insert into user_branches (user_id, branch_id)
+           select %s::uuid, b from unnest(%s::bigint[]) b
+           where not exists (select 1 from user_branches ub where ub.user_id = %s::uuid
+                               and ub.branch_id = b and ub.to_date is null)""",
+        (uid, keep, uid),
+    )
 
 
 @app.get("/users")
 def list_users(user: User = Depends(require(*MANAGEMENT))):
+    """Owner: everyone. Manager: themselves and the people at the branches they manage."""
     with pool.connection() as conn:
         return conn.execute(
-            """select p.id::text as id, p.full_name as name, u.email, p.role, p.active,
-                      u.last_sign_in_at as last_sign_in
-               from profiles p left join auth.users u on u.id = p.id
-               order by p.active desc, case p.role when 'owner' then 0 when 'manager' then 1 else 2 end, p.full_name"""
+            """select * from (
+                 select p.id::text as id, p.full_name as name, u.email, p.role, p.active,
+                        u.last_sign_in_at as last_sign_in,
+                        coalesce(array_agg(ub.branch_id order by ub.branch_id)
+                                 filter (where ub.branch_id is not null), '{}') as branches
+                 from profiles p left join auth.users u on u.id = p.id
+                 left join user_branches ub on ub.user_id = p.id and ub.to_date is null
+                 group by p.id, u.email, u.last_sign_in_at) x
+               where %(all_br)s or x.id = %(me)s or x.branches && %(br)s::bigint[]
+               order by x.active desc, case x.role when 'owner' then 0 when 'manager' then 1 else 2 end, x.name""",
+            {**user.scope(), "me": user.id},
         ).fetchall()
 
 
 @app.post("/users", status_code=201)
 def add_user(body: NewUserIn, user: User = Depends(require(*MANAGEMENT))):
     check_can_manage(user, body.role)
+    branch_ids: list[int] = []
+    if body.role != "owner":
+        if not body.branch_ids and len(user.branches) == 1:
+            body.branch_ids = user.branches  # a manager with one branch adds staff to it
+        if not body.branch_ids:
+            raise HTTPException(422, "Choose at least one branch for this login.")
+        with pool.connection() as conn:
+            branch_ids = valid_branches(conn, user, body.branch_ids)
     created = admin_auth("POST", "users", {
         "email": body.email.strip().lower(), "password": body.password, "email_confirm": True,
         "user_metadata": {"full_name": body.full_name.strip()},
@@ -573,16 +788,36 @@ def add_user(body: NewUserIn, user: User = Depends(require(*MANAGEMENT))):
                 "insert into profiles (id, full_name, role) values (%s::uuid, %s, %s)",
                 (uid, body.full_name.strip(), body.role),
             )
+            set_branches(conn, uid, branch_ids)
     except Exception:
         admin_auth("DELETE", f"users/{uid}")  # don't leave a login with no role behind
         raise HTTPException(500, "Could not save the new login. Try again.")
-    return {"id": uid, "name": body.full_name.strip(), "role": body.role}
+    return {"id": uid, "name": body.full_name.strip(), "role": body.role, "branches": branch_ids}
+
+
+@app.put("/users/{uid}/branches")
+def change_branches(uid: str, body: BranchesIn, user: User = Depends(require(*MANAGEMENT))):
+    """Move a manager or staff login between branches. A manager can only add or remove
+    their own branches on a staff login; other branches on it are left as they are."""
+    with pool.connection() as conn:
+        t = target_profile(conn, uid)
+        if t["role"] == "owner":
+            raise HTTPException(409, "Owners see every branch; there is nothing to change.")
+        check_can_manage(user, t["role"], t["branches"] if user.role == "manager" else None)
+        wanted = valid_branches(conn, user, body.branch_ids)
+        if user.role == "manager":
+            wanted = sorted(set(wanted) | (set(t["branches"]) - set(user.branches)))
+        if not wanted:
+            raise HTTPException(422, "Keep at least one branch. To stop someone signing in, turn their login off.")
+        set_branches(conn, uid, wanted)
+    return {"id": uid, "branches": wanted}
 
 
 @app.post("/users/{uid}/password")
 def reset_password(uid: str, body: PasswordIn, user: User = Depends(require(*MANAGEMENT))):
     with pool.connection() as conn:
-        check_can_manage(user, target_profile(conn, uid)["role"])
+        t = target_profile(conn, uid)
+        check_can_manage(user, t["role"], t["branches"])
     admin_auth("PUT", f"users/{uid}", {"password": body.password})
     return {"ok": True}
 
@@ -592,7 +827,8 @@ def set_active(uid: str, active: bool, user: User = Depends(require(*MANAGEMENT)
     if uid == user.id:
         raise HTTPException(409, "You can't turn off your own login.")
     with pool.connection() as conn:
-        check_can_manage(user, target_profile(conn, uid)["role"])
+        t = target_profile(conn, uid)
+        check_can_manage(user, t["role"], t["branches"])
         conn.execute("update profiles set active = %s where id = %s::uuid", (active, uid))
     return {"ok": True}
 
@@ -600,7 +836,8 @@ def set_active(uid: str, active: bool, user: User = Depends(require(*MANAGEMENT)
 # ---------- dashboard ----------
 
 @app.get("/dashboard")
-def dashboard(user: User = Depends(require(*MANAGEMENT))):
+def dashboard(branch: Optional[int] = None, user: User = Depends(require(*MANAGEMENT))):
+    sc = user.scope(branch)
     with pool.connection() as conn:
         totals = conn.execute(
             """select count(distinct student_id) as active_students,
@@ -608,38 +845,38 @@ def dashboard(user: User = Depends(require(*MANAGEMENT))):
                       coalesce(sum(paid), 0) as collected,
                       coalesce(sum(balance), 0) as outstanding
                from vw_enrollment_summary
-               where student_status = 'Active' and enrollment_status = 'Active'"""
+               where student_status = 'Active' and enrollment_status = 'Active' and (%(all_br)s or branch_id = any(%(br)s::bigint[]))""", sc
         ).fetchone()
         left_unpaid = conn.execute(
-            "select coalesce(sum(balance), 0) as unpaid from vw_enrollment_summary where student_status = 'Left'"
+            "select coalesce(sum(balance), 0) as unpaid from vw_enrollment_summary where student_status = 'Left' and (%(all_br)s or branch_id = any(%(br)s::bigint[]))", sc
         ).fetchone()["unpaid"]
         monthly = conn.execute(
-            """select to_char(date_trunc('month', paid_date), 'YYYY-MM') as month, sum(amount) as collected
-               from payments
-               where paid_date >= date_trunc('month', current_date) - interval '5 months'
-               group by 1 order by 1"""
+            """select to_char(date_trunc('month', p.paid_date), 'YYYY-MM') as month, sum(p.amount) as collected
+               from payments p join enrollments e on e.id = p.enrollment_id join students s on s.id = e.student_id
+               where p.paid_date >= date_trunc('month', current_date) - interval '5 months' and (%(all_br)s or s.branch_id = any(%(br)s::bigint[]))
+               group by 1 order by 1""", sc
         ).fetchall()
         courses = conn.execute(
             """select course, count(*) as students, sum(total_fee) as total_fee, sum(paid) as collected
                from vw_enrollment_summary
-               where student_status = 'Active' and enrollment_status = 'Active'
-               group by course order by course"""
+               where student_status = 'Active' and enrollment_status = 'Active' and (%(all_br)s or branch_id = any(%(br)s::bigint[]))
+               group by course order by course""", sc
         ).fetchall()
         overdue = conn.execute(
             """select s.student_id, s.name, s.course, min(v.due_date) as overdue_since,
                       sum(v.remaining) as amount
                from vw_term_status v join vw_enrollment_summary s on s.enrollment_id = v.enrollment_id
-               where v.status = 'Overdue' and s.student_status = 'Active'
+               where v.status = 'Overdue' and s.student_status = 'Active' and (%(all_br)s or s.branch_id = any(%(br)s::bigint[]))
                group by s.student_id, s.name, s.course
-               order by amount desc limit 20"""
+               order by amount desc limit 20""", sc
         ).fetchall()
         due_soon = conn.execute(
             """select s.student_id, s.name, s.course, min(v.due_date) as due_date,
                       sum(v.remaining) as amount
                from vw_term_status v join vw_enrollment_summary s on s.enrollment_id = v.enrollment_id
-               where v.status = 'Due' and s.student_status = 'Active'
+               where v.status = 'Due' and s.student_status = 'Active' and (%(all_br)s or s.branch_id = any(%(br)s::bigint[]))
                group by s.student_id, s.name, s.course
-               order by due_date limit 20"""
+               order by due_date limit 20""", sc
         ).fetchall()
     rate = round(float(totals["collected"]) * 100 / float(totals["total_fee"])) if totals["total_fee"] else 0
     return {
