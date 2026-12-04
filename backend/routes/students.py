@@ -18,6 +18,7 @@ from backend.auth import (
     require,
 )
 from backend.config import pool
+from backend.routes.batches import list_batches_for, list_trainers_for
 from backend.routes.branches import clean, list_branches_for
 
 router = APIRouter()
@@ -135,7 +136,7 @@ def load_students(conn, where: str, params: dict) -> list[dict]:
                   s.joined_on as joined, s.status, s.left_on as "leftDate",
                   s.left_reason as "leftReason", d.full_name as "deactivatedBy",
                   e.id as eid, c.name as course, e.total_fee as total, e.start_date,
-                  s.branch_id as branch, sb.name as "branchName", sb.code as "branchCode"
+                  s.branch_id as branch, sb.name as "branchName", sb.code as "branchCode", e.batch_id as batch
            from students s
            join lateral (select * from enrollments e where e.student_id = s.id
                          order by e.id desc limit 1) e on true
@@ -196,8 +197,10 @@ def bootstrap(user: User = Depends(current_user)):
         students = load_students(conn, STUDENT_WHERE, user.scope())
         # Names of every branch, for showing where a student moved to or from.
         all_branches = conn.execute("select id, name, code, active from branches order by name").fetchall()
+        trainers = list_trainers_for(conn)
+        batches = list_batches_for(conn, user)
     return {"courses": courses, "branches": branches, "students": students,
-            "my_branches": user.branches, "all_branches": all_branches}
+            "my_branches": user.branches, "all_branches": all_branches, "trainers": trainers, "batches": batches}
 
 
 @router.get("/students/lookup")
@@ -253,6 +256,8 @@ def transfer(student_id: int, body: TransferIn, user: User = Depends(require(*MA
             (student_id, s["branch_id"], body.to_branch_id, body.moved_on, clean(body.reason), user.id),
         )
         conn.execute("update students set branch_id = %s where id = %s", (body.to_branch_id, student_id))
+        # Batches belong to a branch, so the student leaves theirs and joins one at the new branch.
+        conn.execute("update enrollments set batch_id = null where student_id = %s", (student_id,))
         # Payments already recorded stay with the old branch, unless dated after the move
         # (a move entered late, with payments the new branch has taken since).
         moved = conn.execute(

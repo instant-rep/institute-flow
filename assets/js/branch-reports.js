@@ -74,7 +74,8 @@ const REPORTS = {
   branches: {name: 'Branches', title: 'Branch-wise revenue', make: branchReport},
   managers: {name: 'Managers', title: 'Manager-wise performance', make: managerReport},
   staff: {name: 'Staff', title: 'Staff-wise collections', make: staffReport},
-  transfers: {name: 'Transfers', title: 'Branch transfers', make: transferReport}
+  transfers: {name: 'Transfers', title: 'Branch transfers', make: transferReport},
+  batches: {name: 'Batches', title: 'Batch-wise students and fees', make: batchReport}
 };
 async function showBranchReport() {
   const R = REPORTS[reportView];

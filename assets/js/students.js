@@ -8,10 +8,12 @@ function showStudents() {
     <div class="head" style="margin-bottom:14px"><h2 style="margin:0">All students</h2>
       <button class="primary sm" onclick="go('enroll')">+ Enroll student</button></div>
     <div class="chips" id="chips"></div>
-    <div class="sfilters">
+    <div class="sfilters" ${batchList().length ? 'style="grid-template-columns:minmax(220px,2fr) 1fr 1fr"' : ''}>
       <div><label>Search</label><input id="sq" placeholder="Name, ID, phone or course" oninput="drawStudents()"></div>
       <div><label>Course</label><select id="sc" onchange="drawStudents()"><option value="">All courses</option>
         ${[...new Set(visible().map(s => s.course))].sort().map(c => `<option>${esc(c)}</option>`).join('')}</select></div>
+      ${batchList().length ? `<div><label>Batch</label><select id="sbf" onchange="drawStudents()"><option value="">All batches</option><option value="none">Not in a batch</option>
+        ${batchList().filter(b => !curBranch || b.branch === Number(curBranch)).map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('')}</select></div>` : ''}
     </div>
     <div class="tablewrap stable"><table>
       <thead><tr><th>Student</th><th>Phone</th><th>Course</th><th>Joining date</th><th>Status</th><th class="n">Balance</th><th class="n">Actions</th></tr></thead>
@@ -22,8 +24,9 @@ function showStudents() {
 }
 function setSFilter(f) { sFilter = f; drawStudents(); }
 function drawStudents() {
-  const q = $('sq').value.trim().toLowerCase(), c = $('sc').value;
+  const q = $('sq').value.trim().toLowerCase(), c = $('sc').value, bf = $('sbf') ? $('sbf').value : '';
   const base = visible().filter(s => (!c || s.course === c) &&
+    (!bf || (bf === 'none' ? !batchById(s.batch) : s.batch === Number(bf))) &&
     (!q || [s.name, s.id, s.phone, s.course].join(' ').toLowerCase().includes(q)));
   const groups = [['Active', 'Active', s => s.status === 'Active'], ['Left', 'Left', s => s.status === 'Left'],
                   ['Pending', 'Balance pending', s => s.status === 'Active' && balanceOf(s) > 0], ['All', 'All', () => true]];
@@ -36,7 +39,7 @@ function drawStudents() {
       : `<button class="sm danger" onclick="event.stopPropagation();deactivate('${s.id}')">Deactivate</button>`) : ''}</div>`;
   const bal = s => `<span class="${balanceOf(s) > 0 ? 'neg' : 'pos'}">${fmt(balanceOf(s))}</span>`;
   const sub = s => (s.status === 'Left' ? `Left ${showDate(s.leftDate)}` : s.id) + (multiBranch() ? ' · ' + esc(bCode(s)) : '')
-    + ((s.moves || []).length ? ' · Shifted' : '');
+    + ((s.moves || []).length ? ' · Shifted' : '') + (batchById(s.batch) ? ' · ' + esc(batchById(s.batch).name) : '');
   $('srows').innerHTML = list.map(s => `
     <tr class="click" onclick="showDetail('${s.id}')">
       <td><div class="who-cell"><div class="mini ${s.status === 'Left' ? 'off' : ''}">${esc(s.name[0].toUpperCase())}</div>

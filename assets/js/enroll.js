@@ -13,9 +13,10 @@ function showAdd() {
         <div class="s2"><label>Email (Gmail)</label><input id="em" type="email" placeholder="e.g. ravi@gmail.com"></div>
         ${enrollBranchField()}
         <div class="sec">Course and fees</div>
-        <div class="s3"><label>Course</label><input id="co" list="courses" placeholder="Choose or type a course" oninput="drawPreview()">
+        <div class="s2"><label>Course</label><input id="co" list="courses" placeholder="Choose or type a course" oninput="fillEnrollBatches()">
           <datalist id="courses">${courses.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
-        <div class="s3"><label>Total fee (₹)</label><input id="tf" type="number" min="1" placeholder="e.g. 60000" oninput="drawPreview()"></div>
+        <div class="s2"><label>Total fee (₹)</label><input id="tf" type="number" min="1" placeholder="e.g. 60000" oninput="drawPreview()"></div>
+        <div class="s2"><label>Batch (optional)</label><select id="eba"></select></div>
         <div class="s2"><label>Installments</label><input id="nt" type="number" min="1" max="24" value="4" oninput="drawPreview()"><span class="help">How many parts the fee is split into</span></div>
         <div class="s2"><label>Months between</label><select id="iv" onchange="drawPreview()"><option value="1" selected>Every 1 month</option><option value="2">Every 2 months</option><option value="3">Every 3 months</option></select><span class="help">Gap between two due dates</span></div>
         <div class="s2"><label>Joining date</label><input id="jd" type="date" value="${today()}" onchange="drawPreview()"><span class="help">Can be a future date. First installment is due on this date</span></div>
@@ -25,7 +26,7 @@ function showAdd() {
     </div>
     <div class="card prevcard"><h2>Installment preview</h2><div id="prev"></div></div>
   </div>`;
-  drawPreview();
+  drawPreview(); fillEnrollBatches();
 }
 // Branches a new student can join: active ones this login works at.
 const enrollBranches = () => branchList().filter(b => b.active);
@@ -33,7 +34,7 @@ function enrollBranchField() {
   const list = enrollBranches();
   if (list.length <= 1) return list.length ? `<div class="s2"><label>Branch</label><input value="${esc(list[0].name)}" disabled></div>` : '';
   const pick = list.some(b => String(b.id) === String(curBranch)) ? String(curBranch) : '';
-  return `<div class="s2"><label>Branch</label><select id="eb"><option value="">Choose branch</option>
+  return `<div class="s2"><label>Branch</label><select id="eb" onchange="fillEnrollBatches()"><option value="">Choose branch</option>
     ${list.map(b => `<option value="${b.id}" ${String(b.id) === pick ? 'selected' : ''}>${esc(b.name)} (${esc(b.code)})</option>`).join('')}</select></div>`;
 }
 function enrollBranchValue() {
@@ -63,7 +64,7 @@ function saveStudent() {
   if (!(terms >= 1) || terms > 24 || !jd) { $('err').textContent = 'Check the installments and joining date.'; return; }
   const email = $('em').value.trim();
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { $('err').textContent = 'Enter a valid email address.'; return; }
-  const branch = enrollBranchValue();
+  const branch = enrollBranchValue(), batch = $('eba').value ? Number($('eba').value) : null;
   if (!branch) { $('err').textContent = enrollBranches().length ? 'Choose the branch.' : 'Your login isn\'t linked to a branch yet. Ask the owner.'; return; }
   if (LIVE) {
     const btn = event.target;
@@ -74,10 +75,10 @@ function saveStudent() {
         c = await api('/courses', {name: course, default_fee: total});
       }
       return api('/enroll', {name, phone: $('sphone').value.trim() || null, email: email || null, course_id: c.id,
-        total_fee: total, installments: terms, months_between: Number($('iv').value), start_date: jd, branch_id: branch});
+        total_fee: total, installments: terms, months_between: Number($('iv').value), start_date: jd, branch_id: branch, batch_id: batch});
     }).then(r => { tab = 'students'; render(); showDetail('STU-' + String(r.student_id).padStart(4, '0')); }, () => {});
     return;
   }
   const s = newStudent(name, $('sphone').value.trim(), course, total, terms, Number($('iv').value), jd, branch);
-  s.email = email; db.students.push(s); save(); tab = 'students'; render(); showDetail(s.id);
+  s.email = email; s.batch = batch; db.students.push(s); save(); tab = 'students'; render(); showDetail(s.id);
 }
