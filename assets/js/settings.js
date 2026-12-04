@@ -50,6 +50,10 @@ function showSettings() {
   ${isOwner() ? `<div class="card" style="margin-bottom:18px"><div class="head" style="margin-bottom:12px"><h2 style="margin:0">Branches</h2>
       <button class="primary sm" onclick="branchModal()">+ Add branch</button></div>
     <div id="blist"></div></div>` : ''}
+  ${isOwner() ? `<div class="card" style="margin-bottom:18px"><div class="head" style="margin-bottom:6px"><h2 style="margin:0">Backup</h2>
+      <button class="primary sm" onclick="downloadBackup(this)">Download backup</button></div>
+    <p class="muted" style="margin:0">Saves every record (students, fees, payments, receipts, refunds, branches, batches, logins' names and roles) to one file. Download it once a week and keep it in Google Drive or a pen drive. Passwords are never included.</p>
+    <div id="bkmsg"></div></div>` : ''}
   ${canManageUsers() ? batchCards() : ''}
   ${canManageUsers() ? `<div class="card"><div class="head" style="margin-bottom:12px"><h2 style="margin:0">Who can sign in</h2></div>
     <div id="ulist"><div class="empty">Loading...</div></div></div>` : ''}`;
@@ -305,4 +309,21 @@ async function saveLoginBranches(id) {
     catch (e) { err.textContent = e.message; btn.disabled = false; btn.textContent = 'Save'; return; }
   } else { USERS[id].branches = [...new Set([...ids, ...keep])].sort(); saveDemoUsers(); }
   closeModal(); drawUsers(); if (isOwner()) drawBranches();
+}
+
+// Owner: every record in one JSON file, kept outside the app in case anything goes wrong.
+async function downloadBackup(btn) {
+  const msg = $('bkmsg'), label = btn.textContent;
+  btn.disabled = true; btn.textContent = 'Preparing...'; msg.className = ''; msg.textContent = '';
+  try {
+    const data = LIVE ? await api('/backup')
+      : {app: 'SEEYAM fee manager (demo)', made_at: new Date().toISOString(), tables: db};
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], {type: 'application/json'}));
+    a.download = 'seeyam-backup-' + today() + '.json'; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    const n = data.counts ? data.counts.students + ' students, ' + data.counts.payments + ' payments' : (db.students || []).length + ' students';
+    msg.className = 'hint ok'; msg.textContent = 'Backup downloaded (' + n + '). Keep the file somewhere safe.';
+  } catch (e) { msg.className = 'err'; msg.textContent = e.message; }
+  finally { btn.disabled = false; btn.textContent = label; }
 }
