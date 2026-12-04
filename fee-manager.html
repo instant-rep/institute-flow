@@ -129,7 +129,7 @@ tfoot td{font-weight:600;background:#fafbfd;border-top:1px solid var(--line);bor
 .login{width:100%;max-width:410px;padding:34px;margin:0}
 .login .mark{margin-bottom:16px;width:46px;height:46px;font-size:20px}
 .login h1{font-size:23px;margin:0 0 4px;font-weight:650}
-.hint{background:var(--bg);border-radius:10px;padding:12px 14px;font-size:12.5px;color:var(--muted);margin-top:18px}
+.hint{background:var(--bg);border-radius:10px;padding:12px 14px;font-size:12.5px;color:var(--muted);margin-top:18px;line-height:1.5}
 
 .logo{display:grid;place-items:center;flex:none;border-radius:13px;background:#101010;box-shadow:0 4px 14px rgba(0,0,0,.25);overflow:hidden}
 .logo img{width:84%;height:84%;object-fit:contain;display:block}
@@ -138,8 +138,8 @@ body.auth .wrap{max-width:none}
 .auth-grid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);min-height:100vh}
 .auth-art{background:radial-gradient(circle at 18% 8%,#223f82 0,transparent 55%),linear-gradient(160deg,#0f1b2d,#14264a);color:#fff;padding:48px 56px;display:flex;flex-direction:column;justify-content:space-between;gap:40px}
 .auth-brand{display:flex;align-items:center;gap:14px}
-.auth-brand b{display:block;font-size:24px;font-weight:700;letter-spacing:.06em;color:#ff9a4e}
-.auth-brand small{color:#ffffffc0;font-size:13px;font-weight:500;letter-spacing:.02em}
+.auth-brand b{display:block;font-size:30px;line-height:1.05;font-weight:800;letter-spacing:.04em;color:#ff9a4e}
+.auth-brand small{display:block;margin-top:5px;color:#fff;font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
 .auth-art h2{font-size:32px;line-height:1.22;font-weight:650;letter-spacing:-.5px;margin:0 0 26px;max-width:430px}
 .auth-art ul{list-style:none;padding:0;margin:0;display:grid;gap:15px;color:#ffffffd0}
 .auth-art li{display:flex;gap:12px;align-items:center}
@@ -148,8 +148,21 @@ body.auth .wrap{max-width:none}
 .auth-form{display:grid;place-items:center;padding:32px;background:var(--bg)}
 .auth-card{width:100%;max-width:400px}
 .auth-card h1{font-size:26px;font-weight:650;margin:0 0 4px;letter-spacing:-.3px}
-.auth-logo-m{display:none;margin-bottom:18px}
-@media(max-width:900px){.auth-grid{grid-template-columns:1fr}.auth-art{display:none}.auth-logo-m{display:block}}
+.auth-art .logo{border-radius:16px}
+/* phones and tablets: dark brand header with the full logo, sign-in card below it */
+@media(max-width:900px){
+  .auth-grid{grid-template-columns:1fr;grid-template-rows:auto 1fr;min-height:100vh;min-height:100dvh}
+  .auth-art{padding:max(34px,env(safe-area-inset-top)) 24px 58px;gap:22px;justify-content:flex-start;align-items:center;text-align:center}
+  .auth-brand{flex-direction:column;gap:12px}
+  .auth-brand .logo{width:76px!important;height:76px!important;border-radius:20px}
+  .auth-brand b{font-size:32px}
+  .auth-brand small{font-size:10.5px;letter-spacing:.08em}
+  .auth-art h2{font-size:17px;font-weight:500;color:#ffffffc8;margin:0;max-width:none;letter-spacing:0}
+  .auth-art ul,.auth-art>small{display:none}
+  .auth-form{place-items:start center;padding:0 16px 32px;background:var(--bg)}
+  .auth-card{background:#fff;border:1px solid var(--line);border-radius:20px;padding:26px 22px 24px;margin-top:-34px;box-shadow:0 12px 32px rgba(15,27,45,.12);max-width:440px}
+  .auth-card h1{font-size:23px}
+}
 @media(max-width:1100px){.split{grid-template-columns:minmax(0,1fr)}.prevcard{position:static}}
 /* students tab */
 .chips{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
@@ -251,11 +264,15 @@ const USERS = {
   manager: {pass: 'manager123', role: 'Manager'},
   staff:   {pass: 'staff123',   role: 'Staff'}
 };
+// Demo mode keeps logins added or changed in Settings in this browser.
+try { Object.assign(USERS, JSON.parse(localStorage.getItem('fee_demo_users') || '{}')); } catch (e) {}
+function saveDemoUsers() { try { localStorage.setItem('fee_demo_users', JSON.stringify(USERS)); } catch (e) {} }
 const ICONS = {
   dashboard: '<svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
   enroll:    '<svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-3.9 3.1-7 7-7s7 3.1 7 7"/><path d="M19 8v6M16 11h6"/></svg>',
   payments:  '<svg class="i" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20"/><path d="M6 15h4"/></svg>',
   students:  '<svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6.5 6.5-6.5s6.5 2.9 6.5 6.5"/><circle cx="17" cy="9" r="2.6"/><path d="M17 14c2.6 0 4.5 2 4.5 4.6"/></svg>',
+  settings:  '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
   reports:   '<svg class="i" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5"/><path d="M9 17v-3M12 17v-5M15 17v-2"/></svg>'
 };
 const BRAND = {name: 'SEEYAM', sub: 'IT Training · Certification · Placement', tagline: 'Student enrollment and fee management'};
@@ -280,12 +297,16 @@ const addMonths = (d, m) => { const x = P(d); x.setMonth(x.getMonth() + m); retu
 const showDate = d => P(d).toLocaleDateString('en-GB', {day: '2-digit', month: 'short', year: 'numeric'});
 
 let db = JSON.parse(localStorage.getItem(KEY) || 'null');
-let user = sessionStorage.getItem('fee_user');
+// me = the signed-in person {name, role}. In demo mode the logins are the fixed USERS above;
+// once Supabase is set up (LIVE), logins come from Supabase Auth and data from /api.
+let me = null, LIVE = null, auth = null;
+const demoUser = sessionStorage.getItem('fee_user');
+if (demoUser && USERS[demoUser]) me = {name: demoUser, role: USERS[demoUser].role};
 let tab = 'dashboard';
 let lastMsg = '';
 
-const canSeeDashboard = () => user && USERS[user].role !== 'Staff';
-const canDeactivate = () => user && USERS[user].role !== 'Staff';
+const canSeeDashboard = () => me && me.role !== 'Staff';
+const canDeactivate = () => me && me.role !== 'Staff';
 
 function makeSchedule(total, terms, interval, joined) {
   const each = Math.floor(total / terms), list = [];
@@ -319,8 +340,7 @@ function seed() {
   db.students.push(a, b, c, d, e);
   save();
 }
-function save() { localStorage.setItem(KEY, JSON.stringify(db)); }
-if (!db) seed();
+function save() { if (!LIVE) localStorage.setItem(KEY, JSON.stringify(db)); }
 
 const paidOf = s => s.payments.reduce((x, p) => x + p.amount, 0);
 const balanceOf = s => s.total - paidOf(s);
@@ -347,23 +367,97 @@ function setHead(title, sub) {
   $('ph').innerHTML = `<div class="pagehead"><h1>${esc(title)}</h1><p>${esc(sub)}</p></div>`;
 }
 
-function login() {
-  const u = $('lu').value.trim().toLowerCase(), p = $('lp').value;
-  if (!USERS[u] || USERS[u].pass !== p) { $('lerr').textContent = 'Wrong username or password.'; return; }
-  user = u; sessionStorage.setItem('fee_user', u);
+async function login() {
+  const u = $('lu').value.trim(), p = $('lp').value;
+  if (LIVE) {
+    if (!u || !p) { $('lerr').textContent = 'Enter your email and password.'; return; }
+    const b = $('lbtn'); b.disabled = true; b.textContent = 'Signing in...';
+    try {
+      const r = await fetch(LIVE.supabase_url + '/auth/v1/token?grant_type=password', {method: 'POST',
+        headers: {apikey: LIVE.anon_key, 'Content-Type': 'application/json'}, body: JSON.stringify({email: u, password: p})});
+      if (!r.ok) throw new Error('Wrong email or password.');
+      setAuth(await r.json());
+      await startLive();
+    } catch (e) { $('lerr').textContent = e.message || 'Could not sign in. Try again.'; b.disabled = false; b.textContent = 'Sign in'; }
+    return;
+  }
+  const k = u.toLowerCase();
+  if (!USERS[k] || USERS[k].pass !== p) { $('lerr').textContent = 'Wrong username or password.'; return; }
+  if (USERS[k].off) { $('lerr').textContent = 'This login has been turned off. Ask the owner.'; return; }
+  me = {name: k, role: USERS[k].role}; sessionStorage.setItem('fee_user', k);
   tab = canSeeDashboard() ? 'dashboard' : 'enroll';
   render();
 }
-function logout() { sessionStorage.removeItem('fee_user'); user = null; render(); }
+function logout(msg) {
+  sessionStorage.removeItem('fee_user'); sessionStorage.removeItem('fee_auth');
+  me = null; auth = null; if (LIVE) db = {students: [], courses: []};
+  render(); if (msg && $('lerr')) $('lerr').textContent = msg;
+}
+
+// ---------- live mode: Supabase login + FastAPI backend ----------
+function setAuth(a) { auth = {access_token: a.access_token, refresh_token: a.refresh_token}; sessionStorage.setItem('fee_auth', JSON.stringify(auth)); }
+async function refreshAuth() {
+  const r = await fetch(LIVE.supabase_url + '/auth/v1/token?grant_type=refresh_token', {method: 'POST',
+    headers: {apikey: LIVE.anon_key, 'Content-Type': 'application/json'}, body: JSON.stringify({refresh_token: auth.refresh_token})});
+  if (!r.ok) return false;
+  setAuth(await r.json()); return true;
+}
+async function api(path, body, method) {
+  const go = () => fetch('/api' + path, {method: method || (body ? 'POST' : 'GET'),
+    headers: Object.assign({Authorization: 'Bearer ' + (auth && auth.access_token)}, body ? {'Content-Type': 'application/json'} : {}),
+    body: body ? JSON.stringify(body) : undefined});
+  let r = await go();
+  if (r.status === 401 && auth && await refreshAuth()) r = await go();
+  if (r.status === 401) { logout('Your session expired. Sign in again.'); throw new Error('Your session expired. Sign in again.'); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const d = data.detail;
+    throw new Error(typeof d === 'string' ? d : Array.isArray(d) ? d.map(x => x.msg).join(', ') : 'Something went wrong. Try again.');
+  }
+  return data;
+}
+async function loadData() { db = await api('/bootstrap'); }
+async function startLive() {
+  const u = await api('/me');
+  me = {id: u.id, name: u.name, role: u.role[0].toUpperCase() + u.role.slice(1)};
+  try {
+    const r = await fetch(LIVE.supabase_url + '/auth/v1/user', {headers: {apikey: LIVE.anon_key, Authorization: 'Bearer ' + auth.access_token}});
+    if (r.ok) me.email = (await r.json()).email;
+  } catch (e) {}
+  await loadData();
+  tab = canSeeDashboard() ? 'dashboard' : 'students';
+  render();
+}
+// Runs a save in live mode: shows "Saving..." on the button, reloads data, shows any error.
+async function liveSave(btn, errEl, fn) {
+  const label = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = 'Saving...'; }
+  try { const out = await fn(); await loadData(); return out; }
+  catch (e) { if (errEl) errEl.textContent = e.message; throw e; }
+  finally { if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = label; } }
+}
+async function init() {
+  if (location.protocol !== 'file:') try {
+    const r = await fetch('/api/config', {cache: 'no-store'});
+    const c = r.ok ? await r.json() : null;
+    if (c && c.live) LIVE = c;
+  } catch (e) { /* opened as a file or no backend: demo mode */ }
+  if (!LIVE) { if (!db) seed(); render(); return; }
+  me = null; db = {students: [], courses: []};
+  auth = JSON.parse(sessionStorage.getItem('fee_auth') || 'null');
+  if (!auth) { render(); return; }
+  $('app').innerHTML = '<div class="empty" style="padding:80px 0">Loading...</div>';
+  try { await startLive(); } catch (e) { logout(e.message); }
+}
 
 function render() {
-  document.body.classList.toggle('auth', !user);
-  if (!user) {
+  document.body.classList.toggle('auth', !me);
+  if (!me) {
     $('top').innerHTML = ''; $('ph').innerHTML = '';
     $('app').innerHTML = `
     <div class="auth-grid">
       <section class="auth-art">
-        <div class="auth-brand">${LOGO(52)}<div><b>${BRAND.name}</b><small>${BRAND.sub}</small></div></div>
+        <div class="auth-brand">${LOGO(64)}<div><b>${BRAND.name}</b><small>${BRAND.sub.replace(/·/g, "•")}</small></div></div>
         <div>
           <h2>${BRAND.tagline}</h2>
           <ul>
@@ -376,15 +470,14 @@ function render() {
       </section>
       <section class="auth-form">
         <div class="auth-card">
-          <div class="auth-logo-m">${LOGO(46)}</div>
           <h1>Welcome back</h1>
           <div class="muted" style="margin-bottom:26px">Sign in to Seeyam fee manager</div>
-          <label>Username</label><input id="lu" autocomplete="username" onkeydown="if(event.key==='Enter')$('lp').focus()">
+          <label>${LIVE ? 'Email' : 'Username'}</label><input id="lu" ${LIVE ? 'type="email" autocomplete="email"' : 'autocomplete="username"'} onkeydown="if(event.key==='Enter')$('lp').focus()">
           <div style="height:16px"></div>
           <label>Password</label><input id="lp" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')login()">
           <div class="err" id="lerr"></div>
-          <button class="primary" style="width:100%;margin-top:6px" onclick="login()">Sign in</button>
-          <div class="hint">Demo logins: owner / owner123, manager / manager123, staff / staff123. This is a local preview only. The real app will use Supabase Auth.</div>
+          <button class="primary" id="lbtn" style="width:100%;margin-top:6px" onclick="login()">Sign in</button>
+          ${LIVE ? '' : '<div class="hint">Demo logins: owner / owner123, manager / manager123, staff / staff123. This demo saves data only in this browser.</div>'}
         </div>
       </section>
     </div>`;
@@ -392,14 +485,15 @@ function render() {
   }
   const tabs = [];
   if (canSeeDashboard()) tabs.push(['dashboard', 'Dashboard']);
-  tabs.push(['students', 'Students'], ['enroll', 'Enroll'], ['payments', 'Payments'], ['reports', 'Reports']);
+  tabs.push(['students', 'Students'], ['enroll', 'Enroll'], ['payments', 'Payments'], ['reports', 'Reports'], ['settings', 'Settings']);
   $('top').innerHTML = `
     <div class="brand">${LOGO(40)}<div><b>${BRAND.name}</b><small>${BRAND.sub}</small></div></div>
     <nav>${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" onclick="go('${k}')">${ICONS[k]}${l}</button>`).join('')}</nav>
-    <div class="who"><div class="u"><div class="avatar" title="Sign out" onclick="if(matchMedia('(max-width:600px)').matches)openAccount()">${esc(user[0].toUpperCase())}</div><div><b>${esc(user)}</b><small>${USERS[user].role}</small></div></div>
+    <div class="who"><div class="u"><div class="avatar" title="Sign out" onclick="if(matchMedia('(max-width:600px)').matches)openAccount()">${esc(me.name[0].toUpperCase())}</div><div><b>${esc(me.name)}</b><small>${me.role}</small></div></div>
       <button onclick="logout()">Sign out</button></div>`;
   if (tab === 'dashboard' && canSeeDashboard()) showDashboard();
   else if (tab === 'students') showStudents();
+  else if (tab === 'settings') showSettings();
   else if (tab === 'enroll') showAdd();
   else if (tab === 'payments') showPayments();
   else showList();
@@ -413,8 +507,8 @@ function openAccount() {
   m.onclick = e => { if (e.target === m) closeModal(); };
   m.innerHTML = `<div class="modal" role="dialog" aria-modal="true">
     <div style="display:flex;align-items:center;gap:12px;margin-bottom:18px">
-      <div class="avatar" style="background:var(--brand);color:#fff;width:44px;height:44px">${esc(user[0].toUpperCase())}</div>
-      <div><b style="font-size:16px">${esc(user)}</b><div class="muted">${USERS[user].role}</div></div></div>
+      <div class="avatar" style="background:var(--brand);color:#fff;width:44px;height:44px">${esc(me.name[0].toUpperCase())}</div>
+      <div><b style="font-size:16px">${esc(me.name)}</b><div class="muted">${me.role}</div></div></div>
     <div class="actions" style="margin-top:0"><button onclick="closeModal()">Close</button>
       <button class="primary" onclick="closeModal();logout()">Sign out</button></div></div>`;
   document.body.appendChild(m);
@@ -587,7 +681,12 @@ function addPayment(id) {
   if (!(amt > 0)) { $('err').textContent = 'Enter an amount greater than 0.'; return; }
   if (amt > balanceOf(s)) { $('err').textContent = 'Amount is more than the balance of ' + fmt(balanceOf(s)) + '.'; return; }
   if (!date) { $('err').textContent = 'Choose a payment date.'; return; }
-  pay(s, amt, $('mode').value, date, user); save(); showDetail(id);
+  if (LIVE) {
+    liveSave(event.target, $('err'), () => api('/payments', {enrollment_id: s.eid, amount: amt, mode: $('mode').value, paid_date: date}))
+      .then(() => showDetail(id), () => {});
+    return;
+  }
+  pay(s, amt, $('mode').value, date, me.name); save(); showDetail(id);
 }
 // Deactivate asks for a reason in an in-page form, so it works from the Students tab and the profile page.
 function afterStatusChange(id) {
@@ -624,17 +723,176 @@ function confirmDeactivate(id) {
   const s = db.students.find(x => x.id === id), r = $('dr').value, note = $('dn').value.trim(), d = $('dd').value;
   if (!r && !note) { $('derr').textContent = 'Write a short note for the reason.'; return; }
   if (!d) { $('derr').textContent = 'Choose the date the student left.'; return; }
-  s.status = 'Left'; s.leftDate = d; s.leftReason = [r, note].filter(Boolean).join(': '); s.deactivatedBy = user;
+  const reason = [r, note].filter(Boolean).join(': ');
+  if (LIVE) {
+    liveSave(event.target, $('derr'), () => api('/students/' + s.sid + '/deactivate', {reason, left_on: d}))
+      .then(() => { closeModal(); afterStatusChange(id); }, () => {});
+    return;
+  }
+  s.status = 'Left'; s.leftDate = d; s.leftReason = reason; s.deactivatedBy = me.name;
   save(); closeModal(); afterStatusChange(id);
 }
 function reactivate(id) {
   if (!canDeactivate()) return;
   const s = db.students.find(x => x.id === id);
+  if (LIVE) {
+    liveSave(event.target, null, () => api('/students/' + s.sid + '/reactivate', {}))
+      .then(() => afterStatusChange(id), e => alert(e.message));
+    return;
+  }
   s.status = 'Active'; s.leftDate = null; s.leftReason = null; s.deactivatedBy = null; save(); afterStatusChange(id);
 }
 
 // ---------- Students tab ----------
 let sFilter = 'Active';
+// ---------- Settings: my password, staff logins ----------
+const ROLE_LABEL = {owner: 'Owner', manager: 'Manager', staff: 'Staff'};
+const canManageUsers = () => me && (me.role === 'Owner' || me.role === 'Manager');
+function randomPassword() {
+  const c = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789', a = new Uint32Array(10);
+  crypto.getRandomValues(a); return [...a].map(x => c[x % c.length]).join('');
+}
+let usersCache = [];
+async function fetchUsers() {
+  if (LIVE) usersCache = await api('/users');
+  else usersCache = Object.entries(USERS).map(([k, u]) => ({id: k, name: k, email: '', role: u.role.toLowerCase(), active: !u.off}));
+  return usersCache;
+}
+function showSettings() {
+  setHead('Settings', 'Change your password' + (canManageUsers() ? ' and manage who can sign in.' : '.'));
+  const roles = me.role === 'Owner' ? ['staff', 'manager', 'owner'] : ['staff'];
+  $('app').innerHTML = `
+  <div class="two" style="margin-bottom:18px;align-items:start">
+    <div class="card"><h2>My account</h2>
+      <div class="who-cell" style="margin-bottom:18px"><div class="mini" style="width:44px;height:44px;font-size:16px">${esc(me.name[0].toUpperCase())}</div>
+        <div><b style="font-weight:600">${esc(me.name)}</b><span class="sub">${me.role}${me.email ? ' · ' + esc(me.email) : ''}</span></div></div>
+      <div class="sec" style="margin-bottom:14px">Change password</div>
+      <div class="f"><label>Current password</label><input id="cp0" type="password" autocomplete="current-password"></div>
+      <div class="f" style="margin-top:12px"><label>New password</label><input id="cp1" type="password" autocomplete="new-password" placeholder="At least 8 characters"></div>
+      <div class="f" style="margin-top:12px"><label>Confirm new password</label><input id="cp2" type="password" autocomplete="new-password"></div>
+      <div class="err" id="cperr"></div>
+      <div class="actions" style="margin-top:8px"><button class="primary" onclick="changeMyPassword()">Update password</button></div>
+    </div>
+    ${canManageUsers() ? `
+    <div class="card"><h2>Add a login</h2>
+      <p class="muted" style="margin:-6px 0 14px">${me.role === 'Owner' ? 'Staff can enroll students and record payments. Managers can also see the dashboard and deactivate students.' : 'You can add staff logins. Only the owner can add managers.'}</p>
+      <div class="fgrid">
+        <div class="s3"><label>Full name</label><input id="nu_name" placeholder="e.g. Priya S"></div>
+        <div class="s3"><label>${LIVE ? 'Email' : 'Username'}</label><input id="nu_email" ${LIVE ? 'type="email" placeholder="e.g. priya@gmail.com"' : 'placeholder="e.g. priya"'}></div>
+        <div class="s3"><label>Role</label><select id="nu_role">${roles.map(r => `<option value="${r}">${ROLE_LABEL[r]}</option>`).join('')}</select></div>
+        <div class="s3"><label>Temporary password</label><div style="display:flex;gap:8px"><input id="nu_pass" value="${randomPassword()}" style="font-family:ui-monospace,Menlo,monospace"><button type="button" onclick="$('nu_pass').value=randomPassword()" title="New random password">New</button></div></div>
+      </div>
+      <span class="help">Share the ${LIVE ? 'email' : 'username'} and temporary password with them. They can change it here after signing in.</span>
+      <div class="err" id="nuerr"></div>
+      <div class="actions" style="margin-top:8px"><button class="primary" onclick="addLogin()">Add login</button></div>
+    </div>` : ''}
+  </div>
+  ${canManageUsers() ? `<div class="card"><div class="head" style="margin-bottom:12px"><h2 style="margin:0">Who can sign in</h2></div>
+    <div id="ulist"><div class="empty">Loading...</div></div></div>` : ''}`;
+  if (canManageUsers()) drawUsers();
+}
+async function drawUsers() {
+  try { await fetchUsers(); } catch (e) { $('ulist').innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+  const mine = u => (LIVE ? u.id === me.id : u.id === me.name);
+  const may = u => me.role === 'Owner' || u.role === 'staff';
+  $('ulist').innerHTML = `<div class="tablewrap"><table>
+    <thead><tr><th>Name</th><th>Role</th><th>Status</th>${LIVE ? '<th class="hm">Last sign-in</th>' : ''}<th class="n">Actions</th></tr></thead><tbody>
+    ${usersCache.map(u => `<tr>
+      <td class="wrap"><div class="who-cell"><div class="mini ${u.active ? '' : 'off'}">${esc((u.name || '?')[0].toUpperCase())}</div>
+        <div>${esc(u.name)}${mine(u) ? ' <span class="muted">(you)</span>' : ''}<span class="sub">${esc(u.email || '')}</span></div></div></td>
+      <td>${ROLE_LABEL[u.role]}</td>
+      <td><span class="tag ${u.active ? 'Active' : 'Left'}">${u.active ? 'Active' : 'Turned off'}</span></td>
+      ${LIVE ? `<td class="hm">${u.last_sign_in ? showDate(u.last_sign_in.slice(0, 10)) : 'Never'}</td>` : ''}
+      <td><div class="rowact">${!mine(u) && may(u) ? `
+        <button class="sm" onclick="resetLogin('${esc(u.id)}')">Reset password</button>
+        ${u.active ? `<button class="sm danger" onclick="setLoginActive('${esc(u.id)}', false, event)">Turn off</button>`
+                   : `<button class="sm" onclick="setLoginActive('${esc(u.id)}', true, event)">Turn on</button>`}` : ''}</div></td>
+    </tr>`).join('')}
+    </tbody></table></div>`;
+}
+async function changeMyPassword() {
+  const p0 = $('cp0').value, p1 = $('cp1').value, p2 = $('cp2').value, err = $('cperr'), btn = event.target;
+  err.textContent = ''; err.style.color = '';
+  if (!p0) { err.textContent = 'Enter your current password.'; return; }
+  if (p1.length < 8) { err.textContent = 'The new password needs at least 8 characters.'; return; }
+  if (p1 !== p2) { err.textContent = 'The two new passwords don\'t match.'; return; }
+  if (p1 === p0) { err.textContent = 'The new password is the same as the current one.'; return; }
+  if (!LIVE) {
+    if (USERS[me.name].pass !== p0) { err.textContent = 'Your current password is wrong.'; return; }
+    USERS[me.name].pass = p1; saveDemoUsers();
+  } else {
+    btn.disabled = true; btn.textContent = 'Saving...';
+    try {
+      const h = {apikey: LIVE.anon_key, 'Content-Type': 'application/json'};
+      const chk = await fetch(LIVE.supabase_url + '/auth/v1/token?grant_type=password', {method: 'POST', headers: h, body: JSON.stringify({email: me.email, password: p0})});
+      if (!chk.ok) throw new Error('Your current password is wrong.');
+      setAuth(await chk.json());
+      const r = await fetch(LIVE.supabase_url + '/auth/v1/user', {method: 'PUT', headers: Object.assign({Authorization: 'Bearer ' + auth.access_token}, h), body: JSON.stringify({password: p1})});
+      if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.msg || j.message || 'Could not change the password. Try a stronger one.'); }
+    } catch (e) { err.textContent = e.message; return; }
+    finally { btn.disabled = false; btn.textContent = 'Update password'; }
+  }
+  ['cp0', 'cp1', 'cp2'].forEach(k => $(k).value = '');
+  err.style.color = 'var(--ok)'; err.textContent = 'Password updated. Use the new one next time you sign in.';
+}
+async function addLogin() {
+  const name = $('nu_name').value.trim(), email = $('nu_email').value.trim().toLowerCase(), role = $('nu_role').value, pass = $('nu_pass').value, err = $('nuerr'), btn = event.target;
+  err.textContent = ''; err.style.color = '';
+  if (name.length < 2) { err.textContent = 'Enter their full name.'; return; }
+  if (LIVE && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { err.textContent = 'Enter a valid email address.'; return; }
+  if (!LIVE && !/^[a-z0-9._-]{3,}$/.test(email)) { err.textContent = 'Username: at least 3 letters or numbers, no spaces.'; return; }
+  if (pass.length < 8) { err.textContent = 'The password needs at least 8 characters.'; return; }
+  if (!LIVE) {
+    if (USERS[email]) { err.textContent = 'That username is taken.'; return; }
+    USERS[email] = {pass, role: ROLE_LABEL[role]}; saveDemoUsers();
+  } else {
+    btn.disabled = true; btn.textContent = 'Adding...';
+    try { await api('/users', {full_name: name, email, password: pass, role}); }
+    catch (e) { err.textContent = e.message; return; }
+    finally { btn.disabled = false; btn.textContent = 'Add login'; }
+  }
+  $('nu_name').value = ''; $('nu_email').value = ''; $('nu_pass').value = randomPassword();
+  err.style.color = 'var(--ok)';
+  err.textContent = `Login added for ${name}. Share these with them: ${LIVE ? 'email' : 'username'} ${email}, password ${pass}`;
+  drawUsers();
+}
+function resetLogin(id) {
+  const u = usersCache.find(x => x.id === id), pass = randomPassword();
+  closeModal();
+  const m = document.createElement('div');
+  m.className = 'overlay'; m.id = 'modal';
+  m.onclick = e => { if (e.target === m) closeModal(); };
+  m.innerHTML = `<div class="modal" role="dialog" aria-modal="true">
+    <h2>Reset password for ${esc(u.name)}?</h2>
+    <div class="muted">Give them this new password. Their old one stops working.</div>
+    <div class="f"><label>New password</label><div style="display:flex;gap:8px"><input id="rp" value="${pass}" style="font-family:ui-monospace,Menlo,monospace"><button type="button" onclick="$('rp').value=randomPassword()">New</button></div></div>
+    <div class="err" id="rperr"></div>
+    <div class="actions"><button onclick="closeModal()">Cancel</button><button class="primary" onclick="confirmReset('${esc(id)}')">Reset password</button></div></div>`;
+  document.body.appendChild(m);
+  document.addEventListener('keydown', escClose);
+}
+async function confirmReset(id) {
+  const p = $('rp').value, err = $('rperr'), btn = event.target;
+  if (p.length < 8) { err.textContent = 'The password needs at least 8 characters.'; return; }
+  if (!LIVE) { USERS[id].pass = p; saveDemoUsers(); }
+  else {
+    btn.disabled = true; btn.textContent = 'Saving...';
+    try { await api('/users/' + id + '/password', {password: p}); }
+    catch (e) { err.textContent = e.message; btn.disabled = false; btn.textContent = 'Reset password'; return; }
+  }
+  const u = usersCache.find(x => x.id === id);
+  $('modal').querySelector('.modal').innerHTML = `<h2>Password reset</h2>
+    <div class="muted" style="margin-bottom:14px">Share this with ${esc(u.name)}:</div>
+    <div class="hint" style="font-size:15px;color:var(--text)">${esc(u.email || u.id)}<br><b style="font-family:ui-monospace,Menlo,monospace">${esc(p)}</b></div>
+    <div class="actions"><button class="primary" onclick="closeModal()">Done</button></div>`;
+}
+async function setLoginActive(id, on, ev) {
+  if (!LIVE) { USERS[id].off = !on; saveDemoUsers(); drawUsers(); return; }
+  const btn = ev.target; btn.disabled = true;
+  try { await api('/users/' + id + '/active?active=' + on, {}); drawUsers(); }
+  catch (e) { btn.disabled = false; alert(e.message); }
+}
+
 function showStudents() {
   setHead('Students', 'Every student in one place. Open a profile, or deactivate and reactivate from here.');
   $('app').innerHTML = `
@@ -733,21 +991,29 @@ function savePayment(id) {
   if (!(amt > 0)) { $('err').textContent = 'Enter an amount greater than 0.'; return; }
   if (amt > balanceOf(s)) { $('err').textContent = 'Amount is more than the balance of ' + fmt(balanceOf(s)) + '.'; return; }
   if (!date) { $('err').textContent = 'Choose a payment date.'; return; }
-  pay(s, amt, $('mode').value, date, user); save();
+  if (LIVE) {
+    liveSave(event.target, $('err'), () => api('/payments', {enrollment_id: s.eid, amount: amt, mode: $('mode').value, paid_date: date}))
+      .then(r => { const n = db.students.find(x => x.id === id);
+        lastMsg = 'Payment of ' + fmt(amt) + ' saved for ' + s.name + '. Receipt ' + r.receipt_no + '. Balance now ' + fmt(balanceOf(n)) + '.';
+        showPayments(id); }, () => {});
+    return;
+  }
+  pay(s, amt, $('mode').value, date, me.name); save();
   lastMsg = 'Payment of ' + fmt(amt) + ' saved for ' + s.name + '. Receipt ' + s.payments[s.payments.length - 1].receipt + '. Balance now ' + fmt(balanceOf(s)) + '.';
   showPayments(id);
 }
 
 function showAdd() {
   setHead('Enroll student', 'Add a new student and set up the fee installments.');
-  const courses = [...new Set(['Full Stack Development', 'Data Analytics', 'Digital Marketing'].concat(db.students.map(s => s.course)))];
+  const courses = LIVE ? db.courses.map(c => c.name)
+    : [...new Set(['Full Stack Development', 'Data Analytics', 'Digital Marketing'].concat(db.students.map(s => s.course)))];
   $('app').innerHTML = `
   <div class="split">
     <div class="card">
       <div class="fgrid">
         <div class="sec">Student details</div>
         <div class="s2"><label>Student name</label><input id="n" placeholder="e.g. Ravi Kumar"></div>
-        <div class="s2"><label>Phone</label><input id="ph" placeholder="e.g. 98765 43210"></div>
+        <div class="s2"><label>Phone</label><input id="sphone" type="tel" placeholder="e.g. 98765 43210"></div>
         <div class="s2"><label>Email (Gmail)</label><input id="em" type="email" placeholder="e.g. ravi@gmail.com"></div>
         <div class="sec">Course and fees</div>
         <div class="s3"><label>Course</label><input id="co" list="courses" placeholder="Choose or type a course" oninput="drawPreview()">
@@ -786,7 +1052,20 @@ function saveStudent() {
   if (!(terms >= 1) || terms > 24 || !jd) { $('err').textContent = 'Check the installments and joining date.'; return; }
   const email = $('em').value.trim();
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { $('err').textContent = 'Enter a valid email address.'; return; }
-  const s = newStudent(name, $('ph').value.trim(), course, total, terms, Number($('iv').value), jd);
+  if (LIVE) {
+    const btn = event.target;
+    liveSave(btn, $('err'), async () => {
+      let c = db.courses.find(x => x.name.toLowerCase() === course.toLowerCase());
+      if (!c) {
+        if (!canDeactivate()) throw new Error('That course is not in the list. Ask the owner or a manager to add it.');
+        c = await api('/courses', {name: course, default_fee: total});
+      }
+      return api('/enroll', {name, phone: $('sphone').value.trim() || null, email: email || null, course_id: c.id,
+        total_fee: total, installments: terms, months_between: Number($('iv').value), start_date: jd});
+    }).then(r => { tab = 'students'; render(); showDetail('STU-' + String(r.student_id).padStart(4, '0')); }, () => {});
+    return;
+  }
+  const s = newStudent(name, $('sphone').value.trim(), course, total, terms, Number($('iv').value), jd);
   s.email = email; db.students.push(s); save(); tab = 'students'; render(); showDetail(s.id);
 }
 
@@ -928,7 +1207,7 @@ function exportStudentPdf(id) {
   });
 }
 
-render();
+init();
 </script>
 </body>
 </html>

@@ -46,13 +46,18 @@ Copy `access_token` from the reply, click Authorize in /docs, and paste it.
 | POST | /students/{id}/deactivate, /reactivate | owner, manager |
 | GET | /dashboard | owner, manager |
 
-## Live demo on Vercel (no backend yet)
+## Hosting on Vercel
 
-`vercel.json` and `.vercelignore` publish only `fee-manager.html` as a static site, so Vercel gives a free `*.vercel.app` link to share.
-The demo saves data in each visitor's own browser (localStorage), so every visitor sees the same sample students and their changes stay on their device.
+`vercel.json` serves `fee-manager.html` at `/` and the FastAPI backend at `/api` (through `api/index.py`).
 
-1. vercel.com > Add New > Project > import `instant-rep/institute-flow`.
-2. Framework preset: Other. Leave build settings empty. Click Deploy.
-3. Share the `https://<project-name>.vercel.app` link. Every push to `main` redeploys it.
+- **Without the Supabase values** the screen runs as a browser-only demo with sample students (demo logins on the login page).
+- **With them** the screen signs in through Supabase Auth and reads and saves everything through the API.
 
-Once the screen is connected to the API, remove the backend lines from `.vercelignore` and add the `env.example` values in Vercel > Settings > Environment Variables.
+### Connect Supabase (once)
+
+1. Do steps 1 to 3 of "Set up" above (create the project, run `schema.sql`, add your user and give it the `owner` role).
+2. Vercel > your project > Settings > Environment Variables: add `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `DATABASE_URL` (values from `env.example`'s comments). Use the pooler connection string on port 6543.
+   To add staff logins from the app's Settings tab, also add `SUPABASE_SERVICE_ROLE_KEY` (Supabase > Project Settings > API Keys, the secret `service_role` key). It stays on the server and is never sent to the browser.
+3. Vercel > Deployments > Redeploy. The login page now asks for an email, and the demo hint is gone.
+
+Each student is shown with their latest enrollment. Courses typed on the Enroll page that don't exist yet are created when an owner or manager enrolls; staff can only pick existing courses.

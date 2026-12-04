@@ -20,11 +20,13 @@ from pydantic import BaseModel, Field
 load_dotenv()
 SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
 SUPABASE_ANON_KEY = os.environ["SUPABASE_ANON_KEY"]
+# Secret key, only needed for adding staff logins and resetting their passwords.
+SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
 
 # prepare_threshold=None keeps this working with Supabase's pooler connection.
 pool = ConnectionPool(
     os.environ["DATABASE_URL"],
-    min_size=1,
+    min_size=0,  # serverless friendly: no idle connections kept open
     max_size=5,
     kwargs={"row_factory": dict_row, "prepare_threshold": None},
     open=True,
@@ -68,10 +70,12 @@ def current_user(creds: Optional[HTTPAuthorizationCredentials] = Depends(bearer)
     uid = r.json()["id"]
     with pool.connection() as conn:
         p = conn.execute(
-            "select full_name, role from profiles where id = %s::uuid and active", (uid,)
+            "select full_name, role, active from profiles where id = %s::uuid", (uid,)
         ).fetchone()
     if not p:
         raise HTTPException(403, "Your account has no access yet. Ask the owner to add you.")
+    if not p["active"]:
+        raise HTTPException(403, "Your login has been turned off. Ask the owner.")
     return User(id=uid, name=p["full_name"], role=p["role"])
 
 
@@ -318,6 +322,47 @@ def export_csv(
     )
 
 
+@app.get("/bootstrap")
+def bootstrap(user: User = Depends(current_user)):
+    """Everything the screen needs in one call: courses, and each student with their
+    latest enrollment, its installment schedule and payment history."""
+    with pool.connection() as conn:
+        courses = conn.execute(
+            "select id, name, default_fee from courses where active order by name"
+        ).fetchall()
+        students = conn.execute(
+            """select s.id as sid, 'STU-' || lpad(s.id::text, 4, '0') as id,
+                      s.name, coalesce(s.phone, '') as phone, coalesce(s.email, '') as email,
+                      s.joined_on as joined, s.status, s.left_on as "leftDate",
+                      s.left_reason as "leftReason", d.full_name as "deactivatedBy",
+                      e.id as eid, c.name as course, e.total_fee as total, e.start_date
+               from students s
+               join lateral (select * from enrollments e where e.student_id = s.id
+                             order by e.id desc limit 1) e on true
+               join courses c on c.id = e.course_id
+               left join profiles d on d.id = s.deactivated_by
+               order by s.id"""
+        ).fetchall()
+        schedule = conn.execute(
+            "select enrollment_id, term_no as term, due_date as due, amount from fee_schedule order by enrollment_id, term_no"
+        ).fetchall()
+        payments = conn.execute(
+            """select p.enrollment_id, p.paid_date as date, p.receipt_no as receipt, p.mode,
+                      p.amount, coalesce(r.full_name, '') as by
+               from payments p left join profiles r on r.id = p.received_by
+               order by p.enrollment_id, p.paid_date, p.id"""
+        ).fetchall()
+    by_e_sched, by_e_pay = {}, {}
+    for t in schedule:
+        by_e_sched.setdefault(t.pop("enrollment_id"), []).append(t)
+    for p in payments:
+        by_e_pay.setdefault(p.pop("enrollment_id"), []).append(p)
+    for s in students:
+        s["schedule"] = by_e_sched.get(s["eid"], [])
+        s["payments"] = by_e_pay.get(s["eid"], [])
+    return {"courses": courses, "students": students}
+
+
 # ---------- deactivate and reactivate ----------
 
 class DeactivateIn(BaseModel):
@@ -363,6 +408,106 @@ def reactivate(student_id: int, user: User = Depends(require(*MANAGEMENT))):
             (student_id,),
         )
     return {"status": "Active"}
+
+
+# ---------- staff logins (Settings) ----------
+# Owners manage everyone; managers can add and manage staff only.
+
+class NewUserIn(BaseModel):
+    full_name: str = Field(min_length=2)
+    email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    password: str = Field(min_length=8)
+    role: Literal["owner", "manager", "staff"] = "staff"
+
+
+class PasswordIn(BaseModel):
+    password: str = Field(min_length=8)
+
+
+def admin_auth(method: str, path: str, body: Optional[dict] = None) -> dict:
+    """Call the Supabase Auth admin API with the secret service role key."""
+    if not SUPABASE_SERVICE_ROLE_KEY:
+        raise HTTPException(503, "Adding logins needs SUPABASE_SERVICE_ROLE_KEY in Vercel settings.")
+    try:
+        r = httpx.request(
+            method, f"{SUPABASE_URL}/auth/v1/admin/{path}", json=body, timeout=15,
+            headers={"apikey": SUPABASE_SERVICE_ROLE_KEY,
+                     "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}"},
+        )
+    except httpx.HTTPError:
+        raise HTTPException(503, "Can't reach the login service. Try again.")
+    if r.status_code >= 400:
+        msg = ""
+        try:
+            j = r.json()
+            msg = j.get("msg") or j.get("message") or j.get("error_description") or ""
+        except ValueError:
+            pass
+        if r.status_code == 422 or "already" in msg.lower():
+            raise HTTPException(409, "A login with this email already exists.")
+        raise HTTPException(502, msg or "The login service refused the request.")
+    return r.json() if r.content else {}
+
+
+def check_can_manage(user: User, target_role: str):
+    if user.role != "owner" and target_role != "staff":
+        raise HTTPException(403, "Only the owner can manage owner and manager logins.")
+
+
+def target_profile(conn, uid: str) -> dict:
+    p = conn.execute("select id, role, active from profiles where id = %s::uuid", (uid,)).fetchone()
+    if not p:
+        raise HTTPException(404, "Login not found.")
+    return p
+
+
+@app.get("/users")
+def list_users(user: User = Depends(require(*MANAGEMENT))):
+    with pool.connection() as conn:
+        return conn.execute(
+            """select p.id::text as id, p.full_name as name, u.email, p.role, p.active,
+                      u.last_sign_in_at as last_sign_in
+               from profiles p left join auth.users u on u.id = p.id
+               order by p.active desc, case p.role when 'owner' then 0 when 'manager' then 1 else 2 end, p.full_name"""
+        ).fetchall()
+
+
+@app.post("/users", status_code=201)
+def add_user(body: NewUserIn, user: User = Depends(require(*MANAGEMENT))):
+    check_can_manage(user, body.role)
+    created = admin_auth("POST", "users", {
+        "email": body.email.strip().lower(), "password": body.password, "email_confirm": True,
+        "user_metadata": {"full_name": body.full_name.strip()},
+    })
+    uid = created.get("id") or (created.get("user") or {}).get("id")
+    try:
+        with pool.connection() as conn:
+            conn.execute(
+                "insert into profiles (id, full_name, role) values (%s::uuid, %s, %s)",
+                (uid, body.full_name.strip(), body.role),
+            )
+    except Exception:
+        admin_auth("DELETE", f"users/{uid}")  # don't leave a login with no role behind
+        raise HTTPException(500, "Could not save the new login. Try again.")
+    return {"id": uid, "name": body.full_name.strip(), "role": body.role}
+
+
+@app.post("/users/{uid}/password")
+def reset_password(uid: str, body: PasswordIn, user: User = Depends(require(*MANAGEMENT))):
+    with pool.connection() as conn:
+        check_can_manage(user, target_profile(conn, uid)["role"])
+    admin_auth("PUT", f"users/{uid}", {"password": body.password})
+    return {"ok": True}
+
+
+@app.post("/users/{uid}/active")
+def set_active(uid: str, active: bool, user: User = Depends(require(*MANAGEMENT))):
+    if uid == user.id:
+        raise HTTPException(409, "You can't turn off your own login.")
+    with pool.connection() as conn:
+        check_can_manage(user, target_profile(conn, uid)["role"])
+        conn.execute("update profiles set active = %s where id = %s::uuid", (active, uid))
+    return {"ok": True}
 
 
 # ---------- dashboard ----------
