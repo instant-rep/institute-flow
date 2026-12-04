@@ -1,5 +1,6 @@
 line-length = 140
-target-version = "py311"
+# Vercel runs this project on Python 3.9: no datetime.UTC, no "str | None" annotations.
+target-version = "py39"
 
 [lint]
 select = ["E", "F", "I", "B", "UP"]
