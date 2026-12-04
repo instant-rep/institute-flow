@@ -57,6 +57,7 @@ main{flex:1;min-width:0;padding:30px 40px 60px}
 
 /* metrics */
 .metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px;margin-bottom:18px}
+.metrics:has(>.metric:nth-child(5)){grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
 .metric{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px;box-shadow:var(--shadow);position:relative;overflow:hidden}
 .metric::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--c,var(--brand2))}
 .metric small{display:block;color:var(--muted);font-size:13px;font-weight:500}
@@ -74,6 +75,7 @@ input[type=date]::-webkit-datetime-edit{padding:0}
 input:focus,select:focus{outline:none;border-color:var(--brand2);box-shadow:0 0 0 4px rgba(47,85,201,.13)}
 button{font:inherit;font-weight:500;height:44px;padding:0 20px;border-radius:10px;border:1px solid #d6dce8;background:#fff;color:var(--text);cursor:pointer;transition:transform .12s,box-shadow .12s,background .12s;display:inline-flex;align-items:center;justify-content:center;gap:8px}
 button:hover{background:#f6f8fc}
+button:disabled,button:disabled:hover{opacity:.5;cursor:not-allowed;box-shadow:none;filter:none;transform:none}
 button:active{transform:translateY(1px)}
 button:focus-visible{outline:none;box-shadow:0 0 0 4px rgba(47,85,201,.2)}
 button.primary{background:linear-gradient(135deg,#2f55c9,#1e3a8a);border-color:#1e3a8a;color:#fff;box-shadow:0 6px 16px rgba(30,58,138,.28)}
@@ -187,6 +189,8 @@ body.auth .wrap{max-width:none}
 .chip.on{background:var(--ink);border-color:var(--ink);color:#fff}
 .chip.on:hover{background:var(--ink)}
 .sfilters{display:grid;grid-template-columns:minmax(220px,2fr) 1fr;gap:14px;margin-bottom:16px}
+.sfilters.b3{grid-template-columns:minmax(220px,2fr) 1fr 1fr}
+.sfilters>div,.sfilters select,.sfilters input{min-width:0}
 button.sm{height:34px;padding:0 12px;font-size:13px}
 button.wa{color:#0f7a5c;border-color:#b9e2d3}
 button.wa:hover{background:#eaf7f1}
@@ -202,7 +206,7 @@ button.wa .i{width:16px;height:16px}
 .scard .meta{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;font-size:13px;margin-bottom:12px}
 .scard .meta small{display:block;color:var(--muted);font-size:11.5px}
 .scard .rowact{justify-content:stretch}.scard .rowact button{flex:1}
-@media(max-width:760px){.stable{display:none}.scards{display:block}.sfilters{grid-template-columns:1fr}}
+@media(max-width:760px){.stable{display:none}.scards{display:block}.sfilters,.sfilters.b3{grid-template-columns:1fr 1fr}.sfilters>div:first-child{grid-column:1/-1}}
 /* modal */
 .overlay{position:fixed;inset:0;background:rgba(15,27,45,.45);display:grid;place-items:center;padding:16px;z-index:50}
 .modal{background:#fff;border-radius:16px;width:100%;max-width:440px;padding:24px;box-shadow:0 20px 60px rgba(15,27,45,.3)}
