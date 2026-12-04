@@ -184,6 +184,10 @@ body.auth .wrap{max-width:none}
 .chip.on:hover{background:var(--ink)}
 .sfilters{display:grid;grid-template-columns:minmax(220px,2fr) 1fr;gap:14px;margin-bottom:16px}
 button.sm{height:34px;padding:0 12px;font-size:13px}
+button.wa{color:#0f7a5c;border-color:#b9e2d3}
+button.wa:hover{background:#eaf7f1}
+button.wa.sent{color:var(--muted);border-color:#d6dce8}
+button.wa .i{width:16px;height:16px}
 .rowact{display:flex;gap:6px;justify-content:flex-end}
 .who-cell{display:flex;align-items:center;gap:11px}
 .mini{width:34px;height:34px;border-radius:50%;background:#e8edfb;color:var(--brand);display:grid;place-items:center;font-weight:650;font-size:13px;flex:none}
@@ -284,3 +288,4 @@ textarea:focus{outline:none;border-color:var(--brand2);box-shadow:0 0 0 4px rgba
 .msel-list label:hover{background:var(--bg)}
 .msel-list label[hidden]{display:none}
 .msel-list input{width:16px;height:16px;margin:0;flex:none}
+@media(max-width:600px){button.wa.sm{padding:0 10px}button.wa.sm span{display:none}}
