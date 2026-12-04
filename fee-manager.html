@@ -1033,7 +1033,7 @@ function showAdd() {
           <datalist id="courses">${courses.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
         <div class="s3"><label>Total fee (₹)</label><input id="tf" type="number" min="1" placeholder="e.g. 60000" oninput="drawPreview()"></div>
         <div class="s2"><label>Installments</label><input id="nt" type="number" min="1" max="24" value="4" oninput="drawPreview()"><span class="help">How many parts the fee is split into</span></div>
-        <div class="s2"><label>Months between</label><select id="iv" onchange="drawPreview()"><option value="1">Every 1 month</option><option value="2">Every 2 months</option><option value="3" selected>Every 3 months</option></select><span class="help">Gap between two due dates</span></div>
+        <div class="s2"><label>Months between</label><select id="iv" onchange="drawPreview()"><option value="1" selected>Every 1 month</option><option value="2">Every 2 months</option><option value="3">Every 3 months</option></select><span class="help">Gap between two due dates</span></div>
         <div class="s2"><label>Joining date</label><input id="jd" type="date" value="${today()}" onchange="drawPreview()"><span class="help">First installment is due on this date</span></div>
       </div>
       <div class="err" id="err"></div>
