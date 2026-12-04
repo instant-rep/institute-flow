@@ -2,6 +2,7 @@
 import csv
 import io
 import os
+from urllib.parse import urlsplit
 from datetime import date
 from decimal import ROUND_DOWN, Decimal
 from typing import Literal, Optional
@@ -18,7 +19,13 @@ from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field
 
 load_dotenv()
-SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
+def base_url(raw: str) -> str:
+    """Keep only https://<project>.supabase.co, even if a path like /rest/v1/ was pasted."""
+    u = urlsplit(raw.strip())
+    return f"{u.scheme or 'https'}://{u.netloc or u.path.split('/')[0]}"
+
+
+SUPABASE_URL = base_url(os.environ["SUPABASE_URL"])
 SUPABASE_ANON_KEY = os.environ["SUPABASE_ANON_KEY"]
 # Secret key, only needed for adding staff logins and resetting their passwords.
 SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
