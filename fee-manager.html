@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>SkillKhata</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -52,9 +52,10 @@ main{flex:1;min-width:0;padding:30px 40px 60px}
 .head{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;align-items:center}
 .muted{color:var(--muted);font-size:13px}
 .err{color:var(--bad);font-size:13px;min-height:20px;margin:8px 0 0}
-.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:18px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr));gap:18px}
+.two>*,.split>*{min-width:0}
 .two>.card{margin-bottom:0}
-.split{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr);gap:18px;align-items:start}
+.split{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:18px;align-items:start}
 
 /* metrics */
 .metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px;margin-bottom:18px}
@@ -103,6 +104,7 @@ tfoot td{font-weight:600;background:#fafbfd;border-top:1px solid var(--line);bor
 .Overdue{background:var(--badbg);color:var(--bad)}
 .Upcoming,.Cancelled,.Left{background:var(--gray);color:var(--muted)}
 .neg{color:var(--bad)}.pos{color:var(--ok)}
+.mo{display:none}
 .filters{display:grid;grid-template-columns:minmax(220px,2fr) 1fr 1fr;gap:14px;margin-bottom:16px}
 .empty{color:var(--muted);padding:18px 4px;text-align:center}
 .notice{background:var(--okbg);color:var(--ok);border-color:#bfe3cf;font-weight:500}
@@ -147,20 +149,7 @@ body.auth .wrap{max-width:none}
 .auth-card h1{font-size:26px;font-weight:650;margin:0 0 4px;letter-spacing:-.3px}
 .auth-logo-m{display:none;margin-bottom:18px}
 @media(max-width:900px){.auth-grid{grid-template-columns:1fr}.auth-art{display:none}.auth-logo-m{display:block}}
-@media(max-width:1100px){.split{grid-template-columns:1fr}.prevcard{position:static}}
-@media(max-width:900px){
-  .shell{flex-direction:column}
-  aside{width:100%;height:auto;position:static;padding:12px 14px;flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px}
-  .brand{border:none;padding:0;margin:0}
-  nav{flex-direction:row;flex-wrap:wrap;margin:0}
-  nav button.on::before{display:none}
-  .who{margin:0 0 0 auto;border:none;padding:0;display:flex;align-items:center;gap:10px}
-  .who .u{margin:0}.who button{width:auto}
-  main{padding:18px 16px 40px}
-  .filters{grid-template-columns:1fr}
-  .fgrid{grid-template-columns:repeat(2,minmax(0,1fr))}.s2,.s3{grid-column:span 2}
-  .two{grid-template-columns:1fr}
-}
+@media(max-width:1100px){.split{grid-template-columns:minmax(0,1fr)}.prevcard{position:static}}
 /* students tab */
 .chips{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
 .chip{height:36px;padding:0 14px;border-radius:999px;font-size:13px;gap:8px}
@@ -188,6 +177,63 @@ button.sm{height:34px;padding:0 12px;font-size:13px}
 textarea{font:inherit;color:var(--text);width:100%;min-height:76px;padding:10px 13px;border:1px solid #d6dce8;border-radius:10px;resize:vertical}
 textarea:focus{outline:none;border-color:var(--brand2);box-shadow:0 0 0 4px rgba(47,85,201,.13)}
 .modal .actions{justify-content:flex-end}
+/* tablets and phones: compact top bar, tab bar at the bottom */
+@media(max-width:900px){
+  .shell{flex-direction:column}
+  aside{width:100%;height:auto;position:sticky;top:0;z-index:20;padding:10px 16px;padding-top:max(10px,env(safe-area-inset-top));
+    flex-direction:row;align-items:center;gap:10px;box-shadow:0 2px 12px rgba(15,27,45,.18)}
+  .brand{border:none;padding:0;margin:0;gap:10px}
+  .brand .logo{width:34px;height:34px}
+  .brand b{font-size:15px}.brand small{font-size:11px}
+  nav{position:fixed;left:0;right:0;bottom:0;z-index:30;margin:0;flex-direction:row;gap:0;
+    background:#0f1b2d;border-top:1px solid #ffffff1c;padding:6px 4px;padding-bottom:max(6px,env(safe-area-inset-bottom));
+    box-shadow:0 -4px 16px rgba(15,27,45,.18)}
+  nav button{flex:1;min-width:0;flex-direction:column;justify-content:center;gap:3px;padding:6px 2px;height:auto;
+    font-size:11px;font-weight:500;border-radius:10px;text-align:center}
+  nav button svg.i{width:21px;height:21px}
+  nav button.on{background:transparent;color:#fff}
+  nav button.on svg.i{color:var(--gold)}
+  nav button.on::before{left:30%;right:30%;top:-6px;bottom:auto;width:auto;height:3px;border-radius:0 0 3px 3px}
+  .who{margin:0 0 0 auto;border:none;padding:0;display:flex;align-items:center;gap:8px}
+  .who .u{margin:0}.who .u>div:last-child{display:none}
+  .who .avatar{width:32px;height:32px;font-size:13px}
+  .who button{width:auto;height:32px;padding:0 12px;font-size:13px}
+  main{padding:18px 16px calc(88px + env(safe-area-inset-bottom))}
+  .filters{grid-template-columns:1fr}
+  .fgrid{grid-template-columns:repeat(2,minmax(0,1fr))}.s2,.s3{grid-column:span 2}
+  .two{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:600px){
+  body{font-size:14px}
+  input,select,textarea{font-size:16px}  /* stops iPhone zooming in on tap */
+  .pagehead{margin-bottom:16px}
+  .pagehead h1{font-size:22px}
+  .card{padding:16px;border-radius:14px;margin-bottom:14px}
+  .two,.metrics{gap:12px}
+  .metrics{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:14px}
+  .metric{padding:13px 14px;border-radius:14px}
+  .metric small{font-size:10.5px}
+  .metric b{font-size:19px}
+  .chart{gap:8px;height:160px}
+  .chart em{font-size:10px}
+  table{font-size:13px}
+  th{padding:8px 7px;font-size:10.5px;letter-spacing:.04em}td{padding:10px 7px}
+  th:first-child,td:first-child{padding-left:4px}th:last-child,td:last-child{padding-right:4px}
+  .tag{padding:2px 8px;font-size:11px}
+  .prog{min-width:70px}
+  .hm{display:none}.mo{display:inline}
+  td.wrap{white-space:normal}
+  .sub{font-size:11px}
+  .fgrid{grid-template-columns:minmax(0,1fr);gap:14px}.s2,.s3,.s6{grid-column:1/-1}
+  .bar{flex-direction:column;align-items:stretch}
+  .bar>div{min-width:0}
+  .bar>button,.actions>button{width:100%}
+  .head>div[style*="display:flex"]{width:100%}
+  .head .noprint button{flex:1 1 auto;white-space:nowrap;padding:0 12px}
+  .prevtop{gap:18px}
+  .who button{display:none}
+  .who .avatar{cursor:pointer}
+}
 @media print{aside,.noprint,#ph{display:none!important}body{background:#fff}.card,.metric{box-shadow:none}main{padding:0}}
 </style>
 </head>
@@ -348,7 +394,7 @@ function render() {
   $('top').innerHTML = `
     <div class="brand">${LOGO(40)}<div><b>${BRAND.name}</b><small>${BRAND.sub}</small></div></div>
     <nav>${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" onclick="go('${k}')">${ICONS[k]}${l}</button>`).join('')}</nav>
-    <div class="who"><div class="u"><div class="avatar">${esc(user[0].toUpperCase())}</div><div><b>${esc(user)}</b><small>${USERS[user].role}</small></div></div>
+    <div class="who"><div class="u"><div class="avatar" title="Sign out" onclick="if(matchMedia('(max-width:600px)').matches)openAccount()">${esc(user[0].toUpperCase())}</div><div><b>${esc(user)}</b><small>${USERS[user].role}</small></div></div>
       <button onclick="logout()">Sign out</button></div>`;
   if (tab === 'dashboard' && canSeeDashboard()) showDashboard();
   else if (tab === 'students') showStudents();
@@ -356,7 +402,22 @@ function render() {
   else if (tab === 'payments') showPayments();
   else showList();
 }
-function go(t) { tab = t; render(); }
+function go(t) { tab = t; render(); window.scrollTo(0, 0); }
+// On phones the avatar opens a small sheet with the account and Sign out.
+function openAccount() {
+  closeModal();
+  const m = document.createElement('div');
+  m.className = 'overlay'; m.id = 'modal';
+  m.onclick = e => { if (e.target === m) closeModal(); };
+  m.innerHTML = `<div class="modal" role="dialog" aria-modal="true">
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:18px">
+      <div class="avatar" style="background:var(--brand);color:#fff;width:44px;height:44px">${esc(user[0].toUpperCase())}</div>
+      <div><b style="font-size:16px">${esc(user)}</b><div class="muted">${USERS[user].role}</div></div></div>
+    <div class="actions" style="margin-top:0"><button onclick="closeModal()">Close</button>
+      <button class="primary" onclick="closeModal();logout()">Sign out</button></div></div>`;
+  document.body.appendChild(m);
+  document.addEventListener('keydown', escClose);
+}
 
 function showDashboard() {
   setHead('Dashboard', 'Fee collection overview · ' + new Date().toLocaleDateString('en-GB', {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'}));
@@ -398,7 +459,7 @@ function showDashboard() {
     <div class="card"><h2>Course-wise collection</h2><div class="tablewrap"><table>
       <thead><tr><th>Course</th><th class="n">Students</th><th>Collected</th></tr></thead><tbody>
       ${Object.entries(courses).map(([k, c]) => `<tr><td>${esc(k)}</td><td class="n">${c.n}</td>
-        <td><div class="prog"><i style="width:${Math.round(c.got * 100 / c.fee)}%"></i></div><span class="muted">${fmt(c.got)} of ${fmt(c.fee)}</span></td></tr>`).join('')
+        <td class="wrap"><div class="prog"><i style="width:${Math.round(c.got * 100 / c.fee)}%"></i></div><span class="muted">${fmt(c.got)} of ${fmt(c.fee)}</span></td></tr>`).join('')
         || '<tr><td colspan="3" class="empty">No active students.</td></tr>'}
       </tbody></table></div></div>
   </div>
@@ -433,7 +494,7 @@ function showList() {
         <option value="all">All</option><option value="pending">Balance pending</option></select></div>
     </div>
     <div class="tablewrap"><table>
-      <thead><tr><th>Student</th><th>Course</th><th>Status</th><th class="n">Total fee</th><th class="n">Paid</th><th class="n">Balance</th><th>Next due</th></tr></thead>
+      <thead><tr><th>Student</th><th class="hm">Course</th><th>Status</th><th class="n hm">Total fee</th><th class="n">Paid</th><th class="n">Balance</th><th class="hm">Next due</th></tr></thead>
       <tbody id="rows"></tbody><tfoot id="foot"></tfoot></table></div>
   </div>`;
   drawRows();
@@ -451,14 +512,14 @@ function drawRows() {
     T += s.total; Pd += paidOf(s); B += balanceOf(s);
     const nd = nextDue(s), bal = balanceOf(s);
     return `<tr class="click" onclick="showDetail('${s.id}')">
-      <td>${esc(s.name)}<span class="sub">${s.id}</span></td><td>${esc(s.course)}</td>
+      <td class="wrap">${esc(s.name)}<span class="sub">${s.id}<span class="mo"> · ${esc(s.course)}</span></span></td><td class="hm">${esc(s.course)}</td>
       <td><span class="tag ${s.status}">${s.status}</span></td>
-      <td class="n">${fmt(s.total)}</td><td class="n">${fmt(paidOf(s))}</td>
+      <td class="n hm">${fmt(s.total)}</td><td class="n">${fmt(paidOf(s))}</td>
       <td class="n ${bal > 0 ? 'neg' : 'pos'}">${fmt(bal)}</td>
-      <td>${nd ? showDate(nd.due) : '-'}</td></tr>`;
+      <td class="hm">${nd ? showDate(nd.due) : '-'}</td></tr>`;
   }).join('') || '<tr><td colspan="7" class="empty">No students match these filters.</td></tr>';
-  $('foot').innerHTML = `<tr><td colspan="3">Total (${list.length} students)</td>
-    <td class="n">${fmt(T)}</td><td class="n">${fmt(Pd)}</td><td class="n">${fmt(B)}</td><td></td></tr>`;
+  $('foot').innerHTML = `<tr><td>Total (${list.length})</td><td class="hm"></td><td></td>
+    <td class="n hm">${fmt(T)}</td><td class="n">${fmt(Pd)}</td><td class="n">${fmt(B)}</td><td class="hm"></td></tr>`;
 }
 function exportCsv() {
   const rows = [['ID','Name','Phone','Email','Course','Status','Total','Paid','Balance']];
@@ -651,8 +712,8 @@ function drawPayBox(id) {
     <div class="metric m-gold"><small>Next term</small><b>${nd ? 'Term ' + nd.term : '-'}</b></div>
   </div>
   <div class="tablewrap" style="margin-bottom:22px"><table>
-    <thead><tr><th>Term</th><th>Due date</th><th class="n">Amount</th><th class="n">Still to pay</th><th>Status</th></tr></thead><tbody>
-    ${rows.map(t => `<tr><td>${t.term}</td><td>${showDate(t.due)}</td><td class="n">${fmt(t.amount)}</td>
+    <thead><tr><th>Term</th><th>Due date</th><th class="n hm">Amount</th><th class="n">Still to pay</th><th>Status</th></tr></thead><tbody>
+    ${rows.map(t => `<tr><td>${t.term}</td><td>${showDate(t.due)}</td><td class="n hm">${fmt(t.amount)}</td>
       <td class="n">${t.status === 'Paid' ? '-' : fmt(t.remaining)}</td><td><span class="tag ${t.status}">${t.status}</span></td></tr>`).join('')}
     </tbody></table></div>
   <div class="bar">
