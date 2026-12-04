@@ -40,6 +40,7 @@ Copy `access_token` from the reply, click Authorize in /docs, and paste it.
 | GET, POST | /courses | list: all, add: owner, manager |
 | POST | /enroll | all (creates student, enrollment, installment schedule) |
 | POST | /payments | all (checks balance, gives a receipt number) |
+| POST | /receipts/email | all (emails a receipt PDF; needs SMTP settings) |
 | GET | /students | all (all-students report, filters, totals) |
 | GET | /students/{id}/report | all (student-wise report) |
 | GET | /reports/students.csv | all |
@@ -59,5 +60,13 @@ Copy `access_token` from the reply, click Authorize in /docs, and paste it.
 2. Vercel > your project > Settings > Environment Variables: add `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `DATABASE_URL` (values from `env.example`'s comments). Use the pooler connection string on port 6543.
    To add staff logins from the app's Settings tab, also add `SUPABASE_SERVICE_ROLE_KEY` (Supabase > Project Settings > API Keys, the secret `service_role` key). It stays on the server and is never sent to the browser.
 3. Vercel > Deployments > Redeploy. The login page now asks for an email, and the demo hint is gone.
+
+### Email receipts (optional)
+
+After a payment the app offers Download PDF, Print and Email. Email needs a mailbox to send from. With Gmail:
+
+1. Turn on 2-Step Verification for the Gmail account, then create an app password at Google Account > Security > App passwords.
+2. Vercel > Settings > Environment Variables: add `SMTP_USER` (the Gmail address) and `SMTP_PASSWORD` (the 16-letter app password). `SMTP_HOST` and `SMTP_PORT` default to `smtp.gmail.com` and `465`.
+3. Redeploy. Gmail allows about 500 emails a day.
 
 Each student is shown with their latest enrollment. Courses typed on the Enroll page that don't exist yet are created when an owner or manager enrolls; staff can only pick existing courses.
