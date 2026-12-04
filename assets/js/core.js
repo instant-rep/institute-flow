@@ -9,7 +9,7 @@ const TICK = '<svg class="i" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg
 })();
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const fmt = n => '₹' + Number(n).toLocaleString('en-IN');
+const fmt = n => (Number(n) < 0 ? '-₹' : '₹') + Math.abs(Number(n)).toLocaleString('en-IN');
 const r2 = n => Math.round(Number(n) * 100) / 100;
 const P = d => typeof d === 'string' ? new Date(d + 'T00:00:00') : new Date(d);
 const iso = d => { const x = P(d); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };

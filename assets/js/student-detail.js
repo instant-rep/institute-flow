@@ -12,23 +12,26 @@ function showDetail(id) {
           <div class="muted">${esc(s.phone)}${s.email ? ' · ' + esc(s.email) : ''} · ${s.joined > today() ? 'Joins' : 'Joined'} ${showDate(s.joined)}${bName(s) ? ' · ' + esc(bName(s)) + ' branch' : ''}</div>
           ${left ? `<div class="muted">Left on ${showDate(s.leftDate)}: ${esc(s.leftReason)} (by ${esc(s.deactivatedBy)})</div>` : ''}
           ${moveText(s) ? `<div class="muted">${esc(moveText(s))}</div>` : ''}
-          ${batchText(s) ? `<div class="muted">${esc(batchText(s))}</div>` : ''}</div>
+          ${batchText(s) ? `<div class="muted">${esc(batchText(s))}</div>` : ''}
+          ${s.settled ? `<div class="muted">Account closed on ${showDate(s.settled)}${refundedOf(s) ? ': refunded ' + fmt(refundedOf(s)) : ''}${writtenOff(s) ? (refundedOf(s) ? ', ' : ': ') + fmt(writtenOff(s)) + ' written off' : ''}.</div>` : ''}</div>
       </div>
       <div class="noprint" style="display:flex;gap:8px;flex-wrap:wrap">
         <button onclick="go(tab)">Back</button>
         <button id="pdfbtn" onclick="exportStudentPdf('${s.id}')">Download PDF</button>
         ${waButton(s)}
+        ${canDiscount(s) ? `<button onclick="discountModal('${s.id}')">Give discount</button>` : ''}
+        ${canRefund(s) ? `<button onclick="refundModal('${s.id}')">Refund / close account</button>` : ''}
         ${canPickBatch(s) ? `<button onclick="batchPick('${s.id}')">${s.batch ? 'Change batch' : 'Add to batch'}</button>` : ''}
         ${canDeactivate() && !isGuest(s) && !left && moveTargets(s).length ? `<button onclick="transferModal('${s.id}')">Transfer branch</button>` : ''}
-        ${canDeactivate() && !isGuest(s) ? (left ? `<button onclick="reactivate('${s.id}')">Reactivate</button>`
+        ${canDeactivate() && !isGuest(s) ? (left ? (refundedOf(s) ? '' : `<button onclick="reactivate('${s.id}')">Reactivate</button>`)
                                   : `<button class="danger" onclick="deactivate('${s.id}')">Deactivate</button>`) : ''}
       </div>
     </div>
   </div>
   <div class="metrics">
-    <div class="metric m-blue"><small>Total fee</small><b>${fmt(s.total)}</b></div>
+    <div class="metric m-blue"><small>Total fee</small><b>${fmt(s.total)}</b>${Number(s.discount) ? `<span class="sub" title="${esc(s.discountReason || '')}">after ${fmt(s.discount)} discount${s.discountReason ? ': ' + esc(s.discountReason) : ''}</span>` : ''}</div>
     <div class="metric m-green"><small>Paid</small><b class="pos">${fmt(paidOf(s))}</b></div>
-    <div class="metric m-red"><small>${left ? 'Unpaid (pending recovery)' : 'Balance'}</small><b class="${bal > 0 ? 'neg' : 'pos'}">${fmt(bal)}</b></div>
+    <div class="metric m-red"><small>${s.settled ? 'Balance (account closed)' : left ? 'Unpaid (pending recovery)' : 'Balance'}</small><b class="${bal > 0 ? 'neg' : 'pos'}">${fmt(bal)}</b></div>
     <div class="metric m-gold"><small>Next due</small><b>${nd ? showDate(nd.due) : '-'}</b></div>
   </div>
   <div class="two" style="margin-bottom:18px">
@@ -39,9 +42,10 @@ function showDetail(id) {
       </tbody></table></div></div>
     <div class="card"><h2>Payment history</h2><div class="tablewrap"><table>
       <thead><tr><th>Date</th><th>Receipt</th><th class="hm">Mode</th>${multiBranch() || isGuest(s) ? '<th class="hm">Paid at</th>' : ''}<th class="n">Amount</th><th class="noprint"></th></tr></thead><tbody>
-      ${s.payments.map(p => `<tr><td>${showDate(p.date)}</td><td>${p.receipt}</td><td class="hm">${p.mode}</td>${multiBranch() || isGuest(s) ? `<td class="hm">${esc(atName(s, p))}</td>` : ''}<td class="n">${fmt(p.amount)}</td>
-        <td class="n noprint"><button class="sm" onclick="receiptModal('${s.id}','${p.receipt}')">Receipt</button></td></tr>`).join('')
-        || '<tr><td colspan="6" class="empty">No payments yet.</td></tr>'}
+      ${s.payments.map(p => `<tr${p.cancelled ? ` class="void" title="${esc(cancelNote(p))}"` : ''}><td>${showDate(p.date)}</td><td>${p.receipt}${p.cancelled ? '<span class="sub neg">Cancelled</span>' : ''}</td><td class="hm">${p.mode}</td>${multiBranch() || isGuest(s) ? `<td class="hm">${esc(atName(s, p))}</td>` : ''}<td class="n amt">${fmt(p.amount)}</td>
+        <td class="n noprint"><button class="sm" onclick="receiptModal('${s.id}','${p.receipt}')">Receipt</button></td></tr>`).join('')}
+      ${(s.refunds || []).map(f => `<tr title="${esc(f.reason || '')}"><td>${showDate(f.date)}</td><td><b class="neg">Refund</b></td><td class="hm">${esc(f.mode)}</td>${multiBranch() || isGuest(s) ? '<td class="hm"></td>' : ''}<td class="n neg">-${fmt(f.amount)}</td><td class="noprint"></td></tr>`).join('')}
+      ${s.payments.length || (s.refunds || []).length ? '' : '<tr><td colspan="6" class="empty">No payments yet.</td></tr>'}
       </tbody></table></div></div>
   </div>
   ${left || bal <= 0 ? '' : `
@@ -152,5 +156,6 @@ function reactivate(id) {
       .then(() => afterStatusChange(id), e => alert(e.message));
     return;
   }
-  s.status = 'Active'; s.leftDate = null; s.leftReason = null; s.deactivatedBy = null; save(); afterStatusChange(id);
+  if (refundedOf(s)) { alert('This student was refunded when they left. Enroll them again as a new admission instead.'); return; }
+  s.status = 'Active'; s.leftDate = null; s.leftReason = null; s.deactivatedBy = null; s.settled = null; save(); afterStatusChange(id);
 }

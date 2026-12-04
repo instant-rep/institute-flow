@@ -17,7 +17,7 @@ function loadPdfLib() {
   return pdfReady;
 }
 // The PDF's built-in fonts have no ₹ sign, so amounts are written as Rs.
-const rs = n => 'Rs. ' + Number(n).toLocaleString('en-IN');
+const rs = n => (Number(n) < 0 ? '-Rs. ' : 'Rs. ') + Math.abs(Number(n)).toLocaleString('en-IN');
 const BRAND_ORANGE = [245, 99, 0], INK = [15, 27, 45], MUTED = [102, 114, 139];
 
 function pdfHeader(doc, title, sub, address) {
@@ -111,6 +111,8 @@ function exportStudentPdf(id) {
     y += 12;
     if (left) { doc.text('Left on ' + showDate(s.leftDate) + ': ' + (s.leftReason || '') + ' (by ' + s.deactivatedBy + ')', 14, y); y += 6; }
     if (moveText(s)) { const t = doc.splitTextToSize(moveText(s), 180); doc.text(t, 14, y); y += t.length * 4.5 + 1.5; }
+    if (Number(s.discount)) { doc.text('Discount given: ' + rs(s.discount) + (s.discountReason ? ' (' + s.discountReason + ')' : '') + '. Total fee is after the discount.', 14, y); y += 6; }
+    if (s.settled) { doc.text('Account closed on ' + showDate(s.settled) + (refundedOf(s) ? '. Refunded ' + rs(refundedOf(s)) : '') + (writtenOff(s) ? '. Written off ' + rs(writtenOff(s)) : '') + '.', 14, y); y += 6; }
     doc.setTextColor(...INK);
     y = summaryBoxes(doc, y + 1, [['Total fee', rs(s.total)], ['Paid', rs(paidOf(s)), GREEN],
       [left ? 'Unpaid (recovery)' : 'Balance', rs(bal), bal > 0 ? RED : GREEN], ['Next due', nd ? showDate(nd.due) : '-']]);
@@ -125,13 +127,17 @@ function exportStudentPdf(id) {
         d.cell.styles.textColor = v === 'Paid' ? GREEN : v === 'Overdue' ? RED : v === 'Due' || v === 'Partial' ? [152, 96, 10] : MUTED; } }});
     y = doc.lastAutoTable.finalY + 9;
     doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.setTextColor(...INK); doc.text('Payment history', 14, y);
+    const hist = s.payments.map(p => ({p, row: [showDate(p.date), p.receipt + (p.cancelled ? '\nCANCELLED: ' + (p.cancel_reason || '') : ''), p.mode,
+                   (!p.by || p.by === 'seed' ? '-' : p.by) + (atName(s, p) ? '\n' + atName(s, p) : ''), p.cancelled ? '(' + rs(p.amount) + ')' : rs(p.amount)]}))
+      .concat((s.refunds || []).map(f => ({f, row: [showDate(f.date), 'Refund' + (f.reason ? '\n' + f.reason : ''), f.mode, f.by || '-', '-' + rs(f.amount)]})));
     doc.autoTable({...tableStyle, startY: y + 3,
       head: [['Date', 'Receipt', 'Mode', 'Received by / at', 'Amount']],
-      body: s.payments.length ? s.payments.map(p => [showDate(p.date), p.receipt, p.mode, (!p.by || p.by === 'seed' ? '-' : p.by) + (atName(s, p) ? '\n' + atName(s, p) : ''), rs(p.amount)])
-                              : [[{content: 'No payments yet.', colSpan: 5, styles: {halign: 'center', textColor: MUTED}}]],
-      foot: s.payments.length ? [['', '', '', 'Total paid', rs(paidOf(s))]] : undefined,
+      body: hist.length ? hist.map(h => h.row) : [[{content: 'No payments yet.', colSpan: 5, styles: {halign: 'center', textColor: MUTED}}]],
+      foot: hist.length ? [['', '', '', 'Total paid', rs(paidOf(s))]].concat(refundedOf(s) ? [['', '', '', 'Refunded', '-' + rs(refundedOf(s))]] : []) : undefined,
       columnStyles: {4: {halign: 'right'}},
-      didParseCell: d => { if (d.column.index === 4) d.cell.styles.halign = 'right'; }});
+      didParseCell: d => { if (d.column.index === 4) d.cell.styles.halign = 'right';
+        const h = d.section === 'body' && hist[d.row.index];
+        if (h && (h.f || h.p.cancelled)) d.cell.styles.textColor = h.f ? RED : [150, 150, 150]; }});
     pdfFooters(doc);
     doc.save('Seeyam-' + s.id + '-' + s.name.replace(/[^A-Za-z0-9]+/g, '-') + '.pdf');
   });

@@ -31,7 +31,7 @@ function demoBranchData(from, to) {
   out.branches = brs.map(b => ({id: b.id, name: b.name, code: b.code, active: b.active}));
   db.students.forEach(s => {
     const first = (s.moves || [])[0], jb = first ? first.from : s.branch;
-    s.payments.forEach(p => {
+    moneyIn(s).forEach(p => {
       const rev = p.rev || branchOnDay(s, p.date), at = p.at || s.branch, by = p.by && p.by !== 'seed' ? p.by : '';
       if (inRange(p.date, from, to) && (has(rev) || has(at)))
         out.payments.push({date: p.date, receipt: p.receipt, amount: p.amount, mode: p.mode, rev, at, by_id: by, by,
@@ -153,21 +153,22 @@ function branchReport(x) {
   const {d, brs, pays, joins, standing} = x;
   const rows = brs.map(b => {
     const rev = pays.filter(p => p.rev === b.id), at = pays.filter(p => p.at === b.id), st = standing.find(s => s.branch === b.id) || {students: 0, fee: 0, paid: 0, outstanding: 0};
-    return {b, rev: sum(rev), n: rev.length, at: sum(at), joins: joins.filter(j => j.branch === b.id).length, st};
+    return {b, rev: sum(rev), n: rev.filter(p => !isRefund(p)).length, refunds: -sum(rev.filter(isRefund)), at: sum(at.filter(p => !isRefund(p))), joins: joins.filter(j => j.branch === b.id).length, st};
   }).sort((a, c) => c.rev - a.rev);
   const tot = k => rows.reduce((s, r) => s + r[k], 0), totSt = k => r2(rows.reduce((s, r) => s + Number(r.st[k]), 0));
   const cross = {};
   pays.filter(p => p.at !== p.rev && x.has(p.rev) || p.at !== p.rev && x.has(p.at)).forEach(p => {
     const k = p.at + '>' + p.rev, c = cross[k] = cross[k] || {at: p.at, rev: p.rev, n: 0, amt: 0}; c.n++; c.amt = r2(c.amt + p.amount); });
   const cr = Object.values(cross).sort((a, b) => b.amt - a.amt);
-  const total = r2(tot('rev'));
+  const total = r2(tot('rev')), refunded = r2(tot('refunds'));
   return {
-    boxes: [['Revenue', {a: total}, 'm-green'], ['Payments', String(tot('n')), 'm-blue'], ['New students', String(tot('joins')), 'm-gold'], ['Outstanding today', {a: totSt('outstanding')}, 'm-red']],
+    boxes: [['Revenue', {a: total}, 'm-green'], ['Payments', String(tot('n')), 'm-blue'], ['New students', String(tot('joins')), 'm-gold'], ['Outstanding today', {a: totSt('outstanding')}, 'm-red']]
+      .concat(refunded ? [['Refunds given', {a: refunded}, 'm-red']] : []),
     tables: [{
       cols: [{h: 'Branch'}, {h: 'Revenue', n: 1}, {h: 'Share', n: 1, hm: 1}, {h: 'Payments', n: 1, hm: 1}, {h: 'Taken at branch', n: 1, hm: 1}, {h: 'New students', n: 1}, {h: 'Active students', n: 1, hm: 1}, {h: 'Outstanding today', n: 1}, {h: 'Collection rate', n: 1, hm: 1}],
       rows: rows.map(r => [{t: r.b.name, s: r.b.code + (r.b.active ? '' : ', off')}, {a: r.rev}, pct(r.rev, total), r.n, {a: r.at}, r.joins, r.st.students, {a: Number(r.st.outstanding)}, pct(Number(r.st.paid), Number(r.st.fee))]),
       foot: ['Total', {a: total}, total ? '100%' : '-', tot('n'), {a: r2(tot('at'))}, tot('joins'), totSt('students'), {a: totSt('outstanding')}, pct(totSt('paid'), totSt('fee'))],
-      note: 'Revenue: payments that count to the branch. Taken at branch: money received at the branch, including for other branches\' students. Active students, outstanding and collection rate are as of today.'
+      note: 'Revenue: payments that count to the branch, less refunds. Cancelled receipts are left out. Taken at branch: money received at the branch, including for other branches\' students. Active students, outstanding and collection rate are as of today.'
     }, {
       title: 'Paid at another branch', cols: [{h: 'Taken at'}, {h: 'Counts to'}, {h: 'Payments', n: 1}, {h: 'Amount', n: 1}],
       rows: cr.map(c => [repBranchName(d, c.at), repBranchName(d, c.rev), c.n, {a: c.amt}]),
@@ -183,10 +184,10 @@ function managerReport(x) {
     const f = !repFrom || t.from > repFrom ? t.from : repFrom, to = !t.to || t.to > end ? end : t.to;
     const rev = d.payments.filter(p => p.rev === t.branch && p.date >= f && p.date <= to), js = joins.filter(j => j.branch === t.branch && j.date >= f && j.date <= to);
     const p = people[t.user_id] = people[t.user_id] || {name: t.name, active: t.active, br: [], rev: 0, n: 0, joins: 0, fee: 0};
-    p.br.push(repBranchCode(d, t.branch) + (t.to ? ' (till ' + showDate(t.to) + ')' : '')); p.rev = r2(p.rev + sum(rev)); p.n += rev.length; p.joins += js.length; p.fee = r2(p.fee + sum(js, j => j.fee));
-    return {t, f, to, rev: sum(rev), n: rev.length, joins: js.length};
+    p.br.push(repBranchCode(d, t.branch) + (t.to ? ' (till ' + showDate(t.to) + ')' : '')); p.rev = r2(p.rev + sum(rev)); p.n += rev.filter(q => !isRefund(q)).length; p.joins += js.length; p.fee = r2(p.fee + sum(js, j => j.fee));
+    return {t, f, to, rev: sum(rev), n: rev.filter(q => !isRefund(q)).length, joins: js.length};
   });
-  const list = Object.entries(people).map(([id, p]) => ({...p, own: sum(pays.filter(q => q.by_id === id))})).sort((a, b) => b.rev - a.rev);
+  const list = Object.entries(people).map(([id, p]) => ({...p, own: sum(pays.filter(q => q.by_id === id && !isRefund(q)))})).sort((a, b) => b.rev - a.rev);
   return {
     boxes: [['Managers', String(list.length), 'm-blue'], ['Revenue under them', {a: sum(list, p => p.rev)}, 'm-green'], ['New students', String(list.reduce((s, p) => s + p.joins, 0)), 'm-gold']],
     tables: [{
@@ -203,7 +204,7 @@ function managerReport(x) {
 
 function staffReport(x) {
   const {d, pays, has} = x, people = {};
-  pays.filter(p => has(p.at)).forEach(p => {
+  pays.filter(p => has(p.at) && !isRefund(p)).forEach(p => {
     const k = p.by_id || '-', s = people[k] = people[k] || {name: p.by || 'Not recorded', role: p.by_role, n: 0, amt: 0, other: 0, at: new Set(), last: '', modes: {}};
     s.n++; s.amt = r2(s.amt + p.amount); if (p.rev !== p.at) s.other = r2(s.other + p.amount);
     s.at.add(repBranchCode(d, p.at)); if (p.date > s.last) s.last = p.date; s.modes[p.mode] = r2((s.modes[p.mode] || 0) + p.amount);
@@ -243,7 +244,7 @@ function branchCompare() {
   const m1 = today().slice(0, 8) + '01', brs = branchList();
   const rows = brs.map(b => {
     let month = 0, all = 0;
-    db.students.forEach(s => s.payments.forEach(p => { if ((p.rev || branchOnDay(s, p.date)) === b.id) { all += Number(p.amount); if (p.date >= m1) month += Number(p.amount); } }));
+    db.students.forEach(s => moneyIn(s).forEach(p => { if ((p.rev || branchOnDay(s, p.date)) === b.id) { all += Number(p.amount); if (p.date >= m1) month += Number(p.amount); } }));
     const act = db.students.filter(s => s.branch === b.id && s.status === 'Active'), fee = act.reduce((x, s) => x + s.total, 0), paid = act.reduce((x, s) => x + paidOf(s), 0);
     return {b, month: r2(month), all: r2(all), n: act.length, out: r2(fee - paid), rate: fee ? Math.round(paid * 100 / fee) : 0};
   }).filter(r => r.b.active || r.n || r.all).sort((a, b) => b.month - a.month || b.all - a.all);

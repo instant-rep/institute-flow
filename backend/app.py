@@ -4,7 +4,7 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.routes import batches, branches, courses, enroll, payments, reports, students, users
+from backend.routes import adjust, batches, branches, courses, enroll, payments, reports, students, users
 
 app = FastAPI(title="Institute fee manager API")
 app.add_middleware(
@@ -14,5 +14,5 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-for module in (users, courses, branches, batches, enroll, payments, students, reports):
+for module in (users, courses, branches, batches, enroll, payments, adjust, students, reports):
     app.include_router(module.router)

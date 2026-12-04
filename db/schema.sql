@@ -95,10 +95,13 @@ create table enrollments (
   start_date   date not null,
   status       text not null default 'Active' check (status in ('Active', 'Cancelled')),
   batch_id     bigint references batches(id),  -- the batch they attend (optional)
+  discount     numeric(12,2) not null default 0 check (discount >= 0),  -- total_fee is after this
+  discount_reason text,
+  settled_on   date,                            -- student who left was refunded or written off
   created_at   timestamptz not null default now()
 );
 
--- One row per term. Never edited after enrollment: the status is worked out in a view.
+-- One row per term. Only a later discount trims unpaid terms; the status is worked out in a view.
 create table fee_schedule (
   id            bigint generated always as identity primary key,
   enrollment_id bigint not null references enrollments(id) on delete cascade,
@@ -119,6 +122,9 @@ create table payments (
   received_by   uuid references profiles(id),
   paid_at_branch_id bigint references branches(id),  -- branch where it was paid
   branch_id     bigint references branches(id),  -- branch it counts towards (student's branch on that date)
+  cancelled_at  timestamptz,                     -- a wrong payment is cancelled, never deleted
+  cancelled_by  uuid references profiles(id),
+  cancel_reason text,
   created_at    timestamptz not null default now()
 );
 
@@ -143,6 +149,20 @@ create table student_transfers (
   check (from_branch_id <> to_branch_id)
 );
 create index student_transfers_student_idx on student_transfers (student_id);
+
+-- Money given back to a student who left.
+create table refunds (
+  id            bigint generated always as identity primary key,
+  enrollment_id bigint not null references enrollments(id),
+  amount        numeric(12,2) not null check (amount > 0),
+  refund_date   date not null,
+  mode          text not null check (mode in ('UPI', 'Cash', 'Card', 'Bank transfer')),
+  reason        text,
+  branch_id     bigint references branches(id),  -- the student's branch on that date
+  refunded_by   uuid references profiles(id),
+  created_at    timestamptz not null default now()
+);
+create index refunds_enrollment_idx on refunds (enrollment_id);
 create index on students (status);
 create index students_branch_idx on students (branch_id);
 
@@ -153,7 +173,7 @@ with t as (
   select fs.id, fs.enrollment_id, fs.term_no, fs.due_date, fs.amount,
          sum(fs.amount) over (partition by fs.enrollment_id order by fs.term_no) as cum_due,
          coalesce((select sum(p.amount) from payments p
-                   where p.enrollment_id = fs.enrollment_id), 0) as paid_total,
+                   where p.enrollment_id = fs.enrollment_id and p.cancelled_at is null), 0) as paid_total,
          e.status as enrollment_status
   from fee_schedule fs
   join enrollments e on e.id = fs.enrollment_id
@@ -180,7 +200,7 @@ select e.id as enrollment_id,
        e.status as enrollment_status,
        e.total_fee,
        coalesce(sum(p.amount), 0) as paid,
-       e.total_fee - coalesce(sum(p.amount), 0) as balance,
+       case when e.settled_on is not null then 0 else e.total_fee - coalesce(sum(p.amount), 0) end as balance,
        (select min(v.due_date) from vw_term_status v
          where v.enrollment_id = e.id
            and v.status in ('Overdue', 'Partial', 'Due', 'Upcoming')) as next_due,
@@ -188,7 +208,7 @@ select e.id as enrollment_id,
 from enrollments e
 join students s on s.id = e.student_id
 join courses c  on c.id = e.course_id
-left join payments p on p.enrollment_id = e.id
+left join payments p on p.enrollment_id = e.id and p.cancelled_at is null
 group by e.id, s.id, c.id;
 
 -- Security: nobody can read or write through the public Supabase API.
@@ -204,6 +224,7 @@ alter table user_branches enable row level security;
 alter table student_transfers enable row level security;
 alter table trainers     enable row level security;
 alter table batches      enable row level security;
+alter table refunds      enable row level security;
 
 revoke all on all tables    in schema public from anon, authenticated;
 revoke all on all sequences in schema public from anon, authenticated;

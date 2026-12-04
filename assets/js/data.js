@@ -58,8 +58,17 @@ function upgradeDemo() {
 }
 function save() { repCache = null; if (!LIVE) localStorage.setItem(KEY, JSON.stringify(db)); }
 
-const paidOf = s => s.payments.reduce((x, p) => x + p.amount, 0);
-const balanceOf = s => s.total - paidOf(s);
+// Cancelled receipts stay in the records but never count. A settled account (student left, refunded or
+// written off) owes nothing more.
+const validPays = s => s.payments.filter(p => !p.cancelled);
+const paidOf = s => validPays(s).reduce((x, p) => x + Number(p.amount), 0);
+const refundedOf = s => (s.refunds || []).reduce((x, f) => x + Number(f.amount), 0);
+const balanceOf = s => s.settled ? 0 : s.total - paidOf(s);
+const writtenOff = s => s.settled ? Math.max(0, r2(s.total - paidOf(s))) : 0;
+const isRefund = p => p.mode === 'Refund';
+// Money in and out: valid payments, and refunds as negative amounts.
+const moneyIn = s => validPays(s).concat((s.refunds || []).map(f => ({date: f.date, receipt: 'Refund', mode: 'Refund',
+  amount: -Number(f.amount), rev: f.rev || s.branch, at: f.rev || s.branch, by: f.by})));
 
 function termRows(s) {
   const paid = paidOf(s); let cum = 0;

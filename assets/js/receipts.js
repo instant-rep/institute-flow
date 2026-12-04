@@ -19,12 +19,21 @@ function inWords(n) {
 function receiptData(id, receipt) {
   const s = db.students.find(x => x.id === id);
   const i = s.payments.findIndex(p => p.receipt === receipt);
-  const p = s.payments[i], paidTill = r2(s.payments.slice(0, i + 1).reduce((x, q) => x + Number(q.amount), 0));
+  const p = s.payments[i], paidTill = r2(s.payments.slice(0, i + 1).filter(q => !q.cancelled).reduce((x, q) => x + Number(q.amount), 0));
   return {s, p, paidTill, balAfter: r2(s.total - paidTill)};
 }
 function buildReceipt(doc, id, receipt) {
   const {s, p, paidTill, balAfter} = receiptData(id, receipt), W = doc.internal.pageSize.getWidth(), M = 14;
-  let y = pdfHeader(doc, 'Payment receipt', 'Receipt no. ' + p.receipt, atAddress(s, p));
+  let y = pdfHeader(doc, p.cancelled ? 'Cancelled receipt' : 'Payment receipt', 'Receipt no. ' + p.receipt, atAddress(s, p));
+  if (p.cancelled) {
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
+    const lines = doc.splitTextToSize(cancelNote(p) + ' This receipt does not count towards the fee.', W - 2 * M - 45), h = 8 + lines.length * 4;
+    doc.setFillColor(253, 236, 236); doc.setDrawColor(...RED); doc.setLineWidth(0.4);
+    doc.roundedRect(M, y - 2, W - 2 * M, h, 2.5, 2.5, 'FD');
+    doc.setTextColor(...INK); doc.text(lines, M + 35, y + 4);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(...RED); doc.text('CANCELLED', M + 5, y + 4.5);
+    doc.setFont('helvetica', 'normal'); y += h + 4;
+  }
   // Received from / receipt details
   doc.setFontSize(7.5); doc.setTextColor(...MUTED); doc.setFont('helvetica', 'normal');
   doc.text('Received from', M, y); doc.text('Receipt details', W / 2 + 4, y);
@@ -54,6 +63,7 @@ function buildReceipt(doc, id, receipt) {
     columnStyles: {0: {cellWidth: 10}, 2: {halign: 'right', cellWidth: 40}},
     didParseCell: d => { if (d.column.index === 2) d.cell.styles.halign = 'right'; }});
   y = doc.lastAutoTable.finalY + 8;
+  if (p.cancelled) { pdfFooters(doc, 'receipt'); return 'Seeyam-receipt-' + p.receipt + '-cancelled.pdf'; }
   doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.text('Fee summary', M, y);
   const nd = nextDue(s);
   y = summaryBoxes(doc, y + 3, [['Total fee', rs(s.total)], ['Paid till this receipt', rs(paidTill), GREEN],
@@ -129,6 +139,7 @@ async function whatsappReceipt(id, receipt, btn) {
   window.open('https://wa.me/' + ph + '?text=' + encodeURIComponent(text), '_blank', 'noopener');
   receiptMsg('The receipt PDF has downloaded. Attach it in the WhatsApp chat that opened' + (ph ? '' : ' (pick the student there)') + '.', true);
 }
+const cancelNote = p => 'Cancelled' + (p.cancelled_on ? ' on ' + showDate(p.cancelled_on) : '') + (p.cancelled_by ? ' by ' + p.cancelled_by : '') + (p.cancel_reason ? '. Reason: ' + p.cancel_reason + '.' : '.');
 function receiptModal(id, receipt, justSaved) {
   loadPdfLib().catch(() => {});  // ready before a tap, so phones allow sharing the file
   const {s, p} = receiptData(id, receipt);
@@ -141,17 +152,18 @@ function receiptModal(id, receipt, justSaved) {
     ${justSaved ? '<div class="savedtick">✓ Payment saved</div>' : ''}
     <h2 id="mt">Receipt ${esc(p.receipt)}</h2>
     <div class="muted">${esc(s.name)} · ${fmt(p.amount)} · ${esc(p.mode)} · ${showDate(p.date)}</div>
+    ${p.cancelled ? `<div class="hint bad" style="margin-top:14px"><b>${esc(cancelNote(p))}</b> It doesn't count towards the fee.</div>` : ''}
     <div class="rbtns">
       <button onclick="downloadReceipt('${s.id}','${p.receipt}',this)">Download PDF</button>
       <button onclick="printReceipt('${s.id}','${p.receipt}',this)">Print</button>
-      <button class="wa" style="grid-column:1/-1" onclick="whatsappReceipt('${s.id}','${p.receipt}',this)">${WA_ICON}Send on WhatsApp</button>
+      ${p.cancelled ? '' : `<button class="wa" style="grid-column:1/-1" onclick="whatsappReceipt('${s.id}','${p.receipt}',this)">${WA_ICON}Send on WhatsApp</button>`}
     </div>
-    <div class="f"><label>Email receipt to</label>
+    ${p.cancelled ? '' : `<div class="f"><label>Email receipt to</label>
       <div style="display:flex;gap:8px"><input id="rto" type="email" placeholder="student@gmail.com" value="${esc(s.email || '')}">
       <button class="primary" ${mailOff ? 'disabled' : ''} onclick="emailReceipt('${s.id}','${p.receipt}',this)">Send</button></div>
-      ${mailOff ? '<span class="help">Email isn\'t set up yet. The owner needs to add the mailbox settings in Vercel.</span>' : ''}</div>
+      ${mailOff ? '<span class="help">Email isn\'t set up yet. The owner needs to add the mailbox settings in Vercel.</span>' : ''}</div>`}
     <div id="rmsg"></div>
-    <div class="actions"><button onclick="closeModal()">Done</button></div>
+    <div class="actions">${canCancelPay(s, p) ? `<button class="danger" style="margin-right:auto" onclick="cancelPayModal('${s.id}','${p.receipt}')">Cancel receipt</button>` : ''}<button onclick="closeModal()">Done</button></div>
   </div>`;
   document.body.appendChild(m);
   document.addEventListener('keydown', escClose);
