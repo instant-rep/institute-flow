@@ -16,6 +16,8 @@ function showAdd() {
         <div class="s2"><label>Course</label><input id="co" list="courses" placeholder="Choose or type a course" oninput="fillEnrollBatches()">
           <datalist id="courses">${courses.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
         <div class="s2"><label>Total fee (₹)</label><input id="tf" type="number" min="1" placeholder="e.g. 60000" oninput="drawPreview()"></div>
+        <div class="s2"><label>Discount (₹, optional)</label><input id="dc" type="number" min="0" placeholder="0" oninput="drawPreview()"><span class="help">Comes off the total fee</span></div>
+        <div class="s2"><label>Discount reason</label><input id="dcr" placeholder="e.g. sibling, early payment"></div>
         <div class="s2"><label>Batch (optional)</label><select id="eba"></select></div>
         <div class="s2"><label>Installments</label><input id="nt" type="number" min="1" max="24" value="4" oninput="drawPreview()"><span class="help">How many parts the fee is split into</span></div>
         <div class="s2"><label>Months between</label><select id="iv" onchange="drawPreview()"><option value="1" selected>Every 1 month</option><option value="2">Every 2 months</option><option value="3">Every 3 months</option></select><span class="help">Gap between two due dates</span></div>
@@ -42,13 +44,15 @@ function enrollBranchValue() {
   if (list.length === 1) return list[0].id;
   return $('eb') && $('eb').value ? Number($('eb').value) : null;
 }
+const enrollDiscount = () => r2(Number($('dc').value) || 0);
 function drawPreview() {
-  const total = Number($('tf').value), terms = Number($('nt').value), iv = Number($('iv').value), jd = $('jd').value;
+  const total = r2(Number($('tf').value) - enrollDiscount()), terms = Number($('nt').value), iv = Number($('iv').value), jd = $('jd').value;
   if (!(total > 0) || !(terms >= 1) || terms > 24 || !jd) {
     $('prev').innerHTML = '<div class="empty">Enter the total fee and installments to see the schedule.</div>'; return;
   }
   const sc = makeSchedule(total, terms, iv, jd);
   $('prev').innerHTML = `
+    ${enrollDiscount() ? `<div class="muted" style="margin-bottom:10px">Fee after discount: <b>${fmt(total)}</b> (${fmt(Number($('tf').value))} less ${fmt(enrollDiscount())})</div>` : ''}
     <div class="prevtop"><div><small>Per installment</small><b>${fmt(sc[0].amount)}</b></div>
       <div><small>Last due</small><b>${showDate(sc[sc.length - 1].due)}</b></div></div>
     <div class="tablewrap"><table><thead><tr><th>Term</th><th>Due date</th><th class="n">Amount</th></tr></thead><tbody>
@@ -61,6 +65,9 @@ function saveStudent() {
   if (!name) { $('err').textContent = 'Enter the student name.'; return; }
   if (!course) { $('err').textContent = 'Enter the course.'; return; }
   if (!(total > 0)) { $('err').textContent = 'Enter the total fee.'; return; }
+  const discount = enrollDiscount(), dreason = $('dcr').value.trim();
+  if (discount < 0 || discount >= total) { $('err').textContent = 'The discount must be less than the total fee.'; return; }
+  if (discount && !dreason) { $('err').textContent = 'Enter the reason for the discount.'; return; }
   if (!(terms >= 1) || terms > 24 || !jd) { $('err').textContent = 'Check the installments and joining date.'; return; }
   const email = $('em').value.trim();
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { $('err').textContent = 'Enter a valid email address.'; return; }
@@ -75,10 +82,11 @@ function saveStudent() {
         c = await api('/courses', {name: course, default_fee: total});
       }
       return api('/enroll', {name, phone: $('sphone').value.trim() || null, email: email || null, course_id: c.id,
-        total_fee: total, installments: terms, months_between: Number($('iv').value), start_date: jd, branch_id: branch, batch_id: batch});
+        total_fee: total, discount, discount_reason: discount ? dreason : null, installments: terms, months_between: Number($('iv').value), start_date: jd, branch_id: branch, batch_id: batch});
     }).then(r => { tab = 'students'; render(); showDetail('STU-' + String(r.student_id).padStart(4, '0')); }, () => {});
     return;
   }
-  const s = newStudent(name, $('sphone').value.trim(), course, total, terms, Number($('iv').value), jd, branch);
+  const s = newStudent(name, $('sphone').value.trim(), course, r2(total - discount), terms, Number($('iv').value), jd, branch);
+  if (discount) { s.discount = discount; s.discountReason = dreason; }
   s.email = email; s.batch = batch; db.students.push(s); save(); tab = 'students'; render(); showDetail(s.id);
 }

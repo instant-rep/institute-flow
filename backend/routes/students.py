@@ -91,7 +91,7 @@ def student_report(student_id: int, user: User = Depends(current_user)):
             ).fetchall()
             e["payments"] = conn.execute(
                 """select p.receipt_no, p.paid_date, p.mode, p.amount, r.full_name as received_by,
-                          pb.name as paid_at
+                          pb.name as paid_at, p.cancelled_at is not null as cancelled
                    from payments p left join profiles r on r.id = p.received_by
                    join enrollments e on e.id = p.enrollment_id join students st on st.id = e.student_id
                    join branches pb on pb.id = coalesce(p.paid_at_branch_id, st.branch_id)
@@ -136,7 +136,8 @@ def load_students(conn, where: str, params: dict) -> list[dict]:
                   s.joined_on as joined, s.status, s.left_on as "leftDate",
                   s.left_reason as "leftReason", d.full_name as "deactivatedBy",
                   e.id as eid, c.name as course, e.total_fee as total, e.start_date,
-                  s.branch_id as branch, sb.name as "branchName", sb.code as "branchCode", e.batch_id as batch
+                  s.branch_id as branch, sb.name as "branchName", sb.code as "branchCode", e.batch_id as batch,
+                  e.discount, coalesce(e.discount_reason, '') as "discountReason", e.settled_on as settled
            from students s
            join lateral (select * from enrollments e where e.student_id = s.id
                          order by e.id desc limit 1) e on true
@@ -157,8 +158,11 @@ def load_students(conn, where: str, params: dict) -> list[dict]:
         """select p.enrollment_id, p.paid_date as date, p.receipt_no as receipt, p.mode,
                   p.amount, coalesce(r.full_name, '') as by,
                   pb.id as at, pb.code as at_code, pb.name as at_name, coalesce(pb.address, '') as at_address,
-                  coalesce(p.branch_id, s.branch_id) as rev
+                  coalesce(p.branch_id, s.branch_id) as rev,
+                  p.cancelled_at is not null as cancelled, p.cancelled_at::date as cancelled_on,
+                  coalesce(p.cancel_reason, '') as cancel_reason, coalesce(cx.full_name, '') as cancelled_by
            from payments p left join profiles r on r.id = p.received_by
+           left join profiles cx on cx.id = p.cancelled_by
            join enrollments e on e.id = p.enrollment_id join students s on s.id = e.student_id
            join branches pb on pb.id = coalesce(p.paid_at_branch_id, s.branch_id)
            where p.enrollment_id = any(%s::bigint[])
@@ -171,7 +175,15 @@ def load_students(conn, where: str, params: dict) -> list[dict]:
            join branches tb on tb.id = t.to_branch_id left join profiles m on m.id = t.moved_by
            where t.student_id = any(%s::bigint[]) order by t.moved_on, t.id""", ([x["sid"] for x in students],)
     ).fetchall()
-    by_e_sched, by_e_pay, by_s_moves = {}, {}, {}
+    refunds = conn.execute(
+        """select f.enrollment_id, f.refund_date as date, f.amount, f.mode, coalesce(f.reason, '') as reason,
+                  coalesce(u.full_name, '') as by, f.branch_id as rev
+           from refunds f left join profiles u on u.id = f.refunded_by
+           where f.enrollment_id = any(%s::bigint[]) order by f.refund_date, f.id""", (eids,)
+    ).fetchall()
+    by_e_sched, by_e_pay, by_s_moves, by_e_ref = {}, {}, {}, {}
+    for f in refunds:
+        by_e_ref.setdefault(f.pop("enrollment_id"), []).append(f)
     for t in schedule:
         by_e_sched.setdefault(t.pop("enrollment_id"), []).append(t)
     for p in payments:
@@ -181,6 +193,7 @@ def load_students(conn, where: str, params: dict) -> list[dict]:
     for x in students:
         x["schedule"] = by_e_sched.get(x["eid"], [])
         x["payments"] = by_e_pay.get(x["eid"], [])
+        x["refunds"] = by_e_ref.get(x["eid"], [])
         x["moves"] = by_s_moves.get(x["sid"], [])
     return students
 
@@ -293,7 +306,7 @@ def deactivate(student_id: int, body: DeactivateIn, user: User = Depends(require
             """update enrollments e set status = 'Cancelled'
                where e.student_id = %s and e.status = 'Active'
                  and e.total_fee > (select coalesce(sum(amount), 0) from payments
-                                    where enrollment_id = e.id)""",
+                                    where enrollment_id = e.id and cancelled_at is null)""",
             (student_id,),
         )
     return {"status": "Left"}
@@ -303,6 +316,11 @@ def deactivate(student_id: int, body: DeactivateIn, user: User = Depends(require
 def reactivate(student_id: int, user: User = Depends(require(*MANAGEMENT))):
     with pool.connection() as conn:
         check_student(conn, user, student_id)
+        if conn.execute(
+            "select 1 from refunds r join enrollments e on e.id = r.enrollment_id where e.student_id = %s", (student_id,)
+        ).fetchone():
+            raise HTTPException(409, "This student was refunded when they left. Enroll them again as a new admission instead.")
+        conn.execute("update enrollments set settled_on = null where student_id = %s", (student_id,))
         done = conn.execute(
             """update students set status = 'Active', left_on = null, left_reason = null,
                       deactivated_by = null

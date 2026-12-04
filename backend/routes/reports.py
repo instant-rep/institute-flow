@@ -33,10 +33,23 @@ def branch_reports(date_from: Optional[date] = None, date_to: Optional[date] = N
                from payments p join enrollments e on e.id = p.enrollment_id
                join students s on s.id = e.student_id join courses c on c.id = e.course_id
                left join profiles r on r.id = p.received_by
-               where """ + rng.format(c="p.paid_date") + """
+               where p.cancelled_at is null and """ + rng.format(c="p.paid_date") + """
                  and (""" + in_scope("coalesce(p.branch_id, s.branch_id)") + " or " + in_scope("coalesce(p.paid_at_branch_id, s.branch_id)") + """)
                order by p.paid_date, p.id""", sc
         ).fetchall()
+        # Refunds count as money going out of the student's branch, so totals are net.
+        payments += conn.execute(
+            """select f.refund_date as date, 'Refund' as receipt, -f.amount as amount, 'Refund' as mode,
+                      coalesce(f.branch_id, s.branch_id) as rev, coalesce(f.branch_id, s.branch_id) as at,
+                      f.refunded_by::text as by_id, coalesce(r.full_name, '') as by, coalesce(r.role, '') as by_role,
+                      'STU-' || lpad(s.id::text, 4, '0') as student, s.name, c.name as course
+               from refunds f join enrollments e on e.id = f.enrollment_id
+               join students s on s.id = e.student_id join courses c on c.id = e.course_id
+               left join profiles r on r.id = f.refunded_by
+               where """ + rng.format(c="f.refund_date") + " and " + in_scope("coalesce(f.branch_id, s.branch_id)") + """
+               order by f.refund_date, f.id""", sc
+        ).fetchall()
+        payments.sort(key=lambda p: p["date"])
         # The branch a student joined at: where they were before their first move.
         joins = conn.execute(
             """select x.* from (
@@ -97,7 +110,7 @@ def dashboard(branch: Optional[int] = None, user: User = Depends(require(*MANAGE
         monthly = conn.execute(
             """select to_char(date_trunc('month', p.paid_date), 'YYYY-MM') as month, sum(p.amount) as collected
                from payments p join enrollments e on e.id = p.enrollment_id join students s on s.id = e.student_id
-               where p.paid_date >= date_trunc('month', current_date) - interval '5 months' and (%(all_br)s or s.branch_id = any(%(br)s::bigint[]))
+               where p.cancelled_at is null and p.paid_date >= date_trunc('month', current_date) - interval '5 months' and (%(all_br)s or s.branch_id = any(%(br)s::bigint[]))
                group by 1 order by 1""", sc
         ).fetchall()
         courses = conn.execute(

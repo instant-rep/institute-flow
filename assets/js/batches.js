@@ -165,7 +165,7 @@ function fillEnrollBatches() {
 
 // ---------- Reports > Batches ----------
 function batchReport(sc) {
-  const list = batchList().filter(b => sc.has(b.branch)), inPeriod = s => s.payments.filter(p => inRange(p.date));
+  const list = batchList().filter(b => sc.has(b.branch)), inPeriod = s => moneyIn(s).filter(p => inRange(p.date));
   const inScope = db.students.filter(s => sc.has(s.branch) && s.status === 'Active');
   const rows = list.map(b => {
     const all = db.students.filter(s => s.batch === b.id), act = all.filter(s => s.status === 'Active');

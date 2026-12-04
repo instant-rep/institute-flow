@@ -75,7 +75,7 @@ def add_payment(body: PaymentIn, user: User = Depends(require(*ALL_ROLES))):
         if e["status"] != "Active" or e["student_status"] != "Active":
             raise HTTPException(409, "This student isn't active. Reactivate them to record payments.")
         paid = conn.execute(
-            "select coalesce(sum(amount), 0) as paid from payments where enrollment_id = %s",
+            "select coalesce(sum(amount), 0) as paid from payments where enrollment_id = %s and cancelled_at is null",
             (body.enrollment_id,),
         ).fetchone()["paid"]
         balance = e["total_fee"] - paid

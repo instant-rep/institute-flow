@@ -103,6 +103,9 @@ tfoot td{font-weight:600;background:#fafbfd;border-top:1px solid var(--line);bor
 .Paid,.Active,.Completed{background:var(--okbg);color:var(--ok)}
 .Due,.Partial{background:var(--warnbg);color:var(--warn)}
 .Overdue{background:var(--badbg);color:var(--bad)}
+tr.void td{color:var(--muted)}
+tr.void .amt{text-decoration:line-through}
+.hint.bad{background:var(--badbg);color:var(--bad)}
 .Upcoming,.Cancelled,.Left{background:var(--gray);color:var(--muted)}
 .neg{color:var(--bad)}.pos{color:var(--ok)}
 .mo{display:none}

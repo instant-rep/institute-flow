@@ -22,7 +22,9 @@ class EnrollIn(BaseModel):
     email: Optional[str] = None
     guardian_name: Optional[str] = None
     course_id: int
-    total_fee: Decimal = Field(gt=0)
+    total_fee: Decimal = Field(gt=0)  # course fee before any discount
+    discount: Decimal = Field(default=Decimal("0"), ge=0)
+    discount_reason: Optional[str] = Field(default=None, max_length=200)
     installments: int = Field(ge=1, le=24)
     months_between: int = Field(ge=1, le=12)
     start_date: date = Field(default_factory=date.today)
@@ -51,7 +53,12 @@ def pick_branch(conn, user: User, branch_id: Optional[int]) -> int:
 def enroll(body: EnrollIn, user: User = Depends(require(*ALL_ROLES))):
     if not body.student_id and not (body.name and body.name.strip()):
         raise HTTPException(422, "Enter the student name.")
-    total = body.total_fee.quantize(Decimal("0.01"))
+    discount = body.discount.quantize(Decimal("0.01"))
+    total = body.total_fee.quantize(Decimal("0.01")) - discount
+    if total <= 0:
+        raise HTTPException(422, "The discount must be less than the course fee.")
+    if discount and not (body.discount_reason and body.discount_reason.strip()):
+        raise HTTPException(422, "Enter the reason for the discount.")
     # Whole-rupee installments when the fee is in whole rupees; the last term takes the remainder.
     step = Decimal("1") if total == total.to_integral_value() else Decimal("0.01")
     each = (total / body.installments).quantize(step, ROUND_DOWN)
@@ -81,9 +88,11 @@ def enroll(body: EnrollIn, user: User = Depends(require(*ALL_ROLES))):
             check_batch_for(conn, body.batch_id, bid, body.course_id)
 
         eid = conn.execute(
-            """insert into enrollments (student_id, course_id, total_fee, installments, start_date, batch_id)
-               values (%s, %s, %s, %s, %s, %s) returning id""",
-            (sid, body.course_id, total, body.installments, body.start_date, body.batch_id),
+            """insert into enrollments (student_id, course_id, total_fee, installments, start_date, batch_id,
+                                        discount, discount_reason)
+               values (%s, %s, %s, %s, %s, %s, %s, %s) returning id""",
+            (sid, body.course_id, total, body.installments, body.start_date, body.batch_id,
+             discount, body.discount_reason.strip() if discount else None),
         ).fetchone()["id"]
 
         terms = []

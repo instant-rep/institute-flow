@@ -20,7 +20,7 @@ function showDashboard() {
     const key = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
     months.push({key, label: MONTHS[d.getMonth()], sum: 0});
   }
-  mine.forEach(s => s.payments.forEach(p => { const m = months.find(x => x.key === p.date.slice(0, 7)); if (m) m.sum += p.amount; }));
+  mine.forEach(s => moneyIn(s).forEach(p => { const m = months.find(x => x.key === p.date.slice(0, 7)); if (m) m.sum += Number(p.amount); }));
   const max = Math.max(1, ...months.map(m => m.sum));
 
   const courses = {};
