@@ -249,6 +249,11 @@ textarea:focus{outline:none;border-color:var(--brand2);box-shadow:0 0 0 4px rgba
   .who .avatar{cursor:pointer}
 }
 @media print{aside,.noprint,#ph{display:none!important}body{background:#fff}.card,.metric{box-shadow:none}main{padding:0}}
+.pwbox{position:relative;display:block}
+.pwbox input{padding-right:46px !important;width:100%}
+.pwbox .eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:36px;height:36px;padding:0;margin:0;border:0;background:transparent;box-shadow:none;color:#6b7280;cursor:pointer;display:flex;align-items:center;justify-content:center;border-radius:8px}
+.pwbox .eye:hover{background:rgba(0,0,0,.05);color:#111827}
+.pwbox .eye svg{width:20px;height:20px}
 </style>
 </head>
 <body>
@@ -377,9 +382,12 @@ async function login() {
         headers: {apikey: LIVE.anon_key, 'Content-Type': 'application/json'}, body: JSON.stringify({email: u, password: p})});
       if (!r.ok) {
         const j = await r.json().catch(() => ({}));
-        const why = (j.error_description || j.msg || j.message || '').toLowerCase();
+        const raw = j.error_description || j.msg || j.message || j.error || '';
+        const why = raw.toLowerCase(), code = (j.error_code || j.error || '').toLowerCase();
         throw new Error(why.includes('confirm') ? 'This email is not confirmed yet. Ask the owner to confirm it in Supabase.'
-          : r.status === 429 ? 'Too many tries. Wait a minute and try again.' : 'Wrong email or password.');
+          : r.status === 429 ? 'Too many tries. Wait a minute and try again.'
+          : (code === 'invalid_credentials' || code === 'invalid_grant' || why.includes('invalid login')) ? 'Wrong email or password.'
+          : 'Sign-in failed (' + r.status + '): ' + (raw || 'no reason given') + '. Send this message to your admin.');
       }
       setAuth(await r.json());
       await startLive();
@@ -1213,6 +1221,23 @@ function exportStudentPdf(id) {
 }
 
 init();
+
+// Show/hide toggle on every password box
+const EYE_OPEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_SHUT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+function addEyes(root) {
+  (root || document).querySelectorAll('input[type=password]:not([data-eye])').forEach(inp => {
+    inp.dataset.eye = '1';
+    const box = document.createElement('span'); box.className = 'pwbox';
+    inp.parentNode.insertBefore(box, inp); box.appendChild(inp);
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'eye';
+    b.setAttribute('aria-label', 'Show password'); b.innerHTML = EYE_OPEN;
+    b.onclick = () => { const show = inp.type === 'password'; inp.type = show ? 'text' : 'password';
+      b.innerHTML = show ? EYE_SHUT : EYE_OPEN; b.setAttribute('aria-label', show ? 'Hide password' : 'Show password'); inp.focus(); };
+    box.appendChild(b);
+  });
+}
+new MutationObserver(() => addEyes()).observe(document.documentElement, {childList: true, subtree: true});
 </script>
 </body>
 </html>
