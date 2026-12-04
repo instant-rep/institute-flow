@@ -46,6 +46,7 @@ Copy `access_token` from the reply, click Authorize in /docs, and paste it.
 | GET | /reports/students.csv | all |
 | POST | /students/{id}/deactivate, /reactivate | owner, manager |
 | GET | /dashboard | owner, manager (`?branch=` for one branch) |
+| GET | /reports/branches?date_from=&date_to= | owner, manager (rows for the branch, manager, staff and transfer reports) |
 | GET | /branches | all (owner: every branch; others: their own) |
 | POST, PUT | /branches, /branches/{id} | owner |
 | POST | /students/{id}/transfer | owner, manager (move a student to another branch) |
