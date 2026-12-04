@@ -196,14 +196,27 @@ function openModal(html) {
   document.body.appendChild(m);
   document.addEventListener('keydown', escClose);
 }
-function branchModal(id) {
+// Manager logins, and who runs a branch now (live: from the server; demo: the demo logins).
+const managerLogins = () => usersCache.filter(u => u.role === 'manager' && u.active);
+const branchManagerIds = b => !b ? [] : LIVE ? (b.manager_ids || [])
+  : Object.entries(USERS).filter(([k, u]) => u.role === 'Manager' && !u.off && (u.branches || []).includes(b.id)).map(([k]) => k);
+function managerField(b) {
+  const list = managerLogins(), cur = branchManagerIds(b)[0] || '';
+  if (!list.length) return `<div class="f"><label>Manager</label><span class="help">No manager logins yet. Add one under Logins below, then pick them here.</span></div>`;
+  return `<div class="f"><label>Manager</label><select id="bm"><option value="">Choose the branch manager</option>
+    ${list.map(u => `<option value="${esc(u.id)}" ${u.id === cur ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select>
+    ${b && cur ? '<span class="help">Changing the manager starts the new one from today. The previous manager keeps their history in reports.</span>' : ''}</div>`;
+}
+async function branchModal(id) {
   const b = id ? branchById(id) : null;
+  if (!usersCache.length) try { await fetchUsers(); } catch (e) {}
   openModal(`<h2>${b ? 'Edit ' + esc(b.name) : 'Add a branch'}</h2>
     <div class="muted">${b ? 'The branch code stays the same because receipts carry it.' : 'The code is 2 to 5 letters and starts this branch\'s receipt numbers, for example THR-1001. It can\'t be changed later.'}</div>
     <div class="f"><label>Branch name</label><input id="bn" value="${esc(b ? b.name : '')}" placeholder="e.g. Velachery"></div>
     <div class="f"><label>Code</label><input id="bc" value="${esc(b ? b.code : '')}" ${b ? 'disabled' : ''} maxlength="5" placeholder="e.g. VEL" style="text-transform:uppercase"></div>
     <div class="f"><label>Address</label><textarea id="ba" placeholder="Shown on this branch's receipts">${esc(b ? b.address : '')}</textarea></div>
     <div class="f"><label>Phone (optional)</label><input id="bp" type="tel" value="${esc(b ? b.phone : '')}"></div>
+    ${managerField(b)}
     ${b ? `<div class="f"><label>Status</label><select id="bs"><option value="1" ${b.active ? 'selected' : ''}>Active</option><option value="0" ${b.active ? '' : 'selected'}>Turned off (no new students)</option></select></div>` : ''}
     <div class="err" id="berr"></div>
     <div class="actions"><button onclick="closeModal()">Cancel</button><button class="primary" onclick="saveBranch(${b ? b.id : 0})">${b ? 'Save' : 'Add branch'}</button></div>`);
@@ -218,13 +231,20 @@ async function saveBranch(id) {
   if (list.some(b => b.id !== id && b.name.toLowerCase() === name.toLowerCase())) { err.textContent = 'A branch with that name already exists.'; return; }
   if (!id && list.some(b => b.code === code)) { err.textContent = 'The code ' + code + ' is already used.'; return; }
   if (id && !active && !list.some(b => b.id !== id && b.active)) { err.textContent = 'Keep at least one branch turned on.'; return; }
+  const manager_id = $('bm') ? $('bm').value : '';
+  if ($('bm') && !manager_id) { err.textContent = 'Choose the branch manager.'; return; }
   if (LIVE) {
-    try { await liveSave(btn, err, () => id ? api('/branches/' + id, {name, address, phone, active}, 'PUT') : api('/branches', {name, code, address, phone})); }
+    try { await liveSave(btn, err, () => id ? api('/branches/' + id, {name, address, phone, active, manager_id}, 'PUT') : api('/branches', {name, code, address, phone, manager_id})); }
     catch (e) { return; }
   } else {
     if (id) Object.assign(branchById(id), {name, address, phone, active});
     else list.push({id: Math.max(0, ...list.map(b => b.id)) + 1, name, code, address, phone, active: true});
     db.branches = list; save();
+    const bid = id || list[list.length - 1].id;
+    if (manager_id) {
+      Object.entries(USERS).forEach(([k, u]) => { if (u.role === 'Manager' && k !== manager_id && (u.branches || []).includes(bid)) u.branches = u.branches.filter(x => x !== bid); });
+      const m = USERS[manager_id]; m.branches = [...new Set([...(m.branches || []), bid])].sort(); saveDemoUsers();
+    }
   }
   closeModal(); showSettings();
 }
