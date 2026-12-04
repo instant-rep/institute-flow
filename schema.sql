@@ -90,6 +90,7 @@ create table payments (
   receipt_no    text not null unique default ('R-' || nextval('receipt_seq')::text),  -- the app sets CODE-1001
   received_by   uuid references profiles(id),
   paid_at_branch_id bigint references branches(id),  -- branch where it was paid
+  branch_id     bigint references branches(id),  -- branch it counts towards (student's branch on that date)
   created_at    timestamptz not null default now()
 );
 
@@ -98,6 +99,21 @@ create index on fee_schedule (enrollment_id);
 create index on payments (enrollment_id);
 create index on payments (paid_date);
 create index payments_paid_at_idx on payments (paid_at_branch_id);
+create index payments_branch_idx on payments (branch_id);
+
+-- Every branch move of a student, never edited or deleted.
+create table student_transfers (
+  id             bigint generated always as identity primary key,
+  student_id     bigint not null references students(id),
+  from_branch_id bigint not null references branches(id),
+  to_branch_id   bigint not null references branches(id),
+  moved_on       date not null,
+  reason         text,
+  moved_by       uuid references profiles(id),
+  created_at     timestamptz not null default now(),
+  check (from_branch_id <> to_branch_id)
+);
+create index student_transfers_student_idx on student_transfers (student_id);
 create index on students (status);
 create index students_branch_idx on students (branch_id);
 
@@ -156,6 +172,7 @@ alter table fee_schedule enable row level security;
 alter table payments     enable row level security;
 alter table branches     enable row level security;
 alter table user_branches enable row level security;
+alter table student_transfers enable row level security;
 
 revoke all on all tables    in schema public from anon, authenticated;
 revoke all on all sequences in schema public from anon, authenticated;

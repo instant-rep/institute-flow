@@ -346,6 +346,16 @@ class PaymentIn(BaseModel):
     paid_at_branch_id: Optional[int] = None
 
 
+def branch_on(conn, student_id: int, day: date, current: int) -> int:
+    """The student's branch on a given day: the branch they left in their first move
+    after that day, or their current branch if they haven't moved since."""
+    r = conn.execute(
+        """select from_branch_id from student_transfers where student_id = %s and moved_on > %s
+           order by moved_on, id limit 1""", (student_id, day)
+    ).fetchone()
+    return r["from_branch_id"] if r else current
+
+
 def pay_branch(conn, user: User, wanted: Optional[int], student_branch: int) -> int:
     """The branch taking the payment: the one chosen, else the login's only branch,
     else the student's own branch if this login works there."""
@@ -372,7 +382,7 @@ def add_payment(body: PaymentIn, user: User = Depends(require(*ALL_ROLES))):
     with pool.connection() as conn:
         # Lock this enrollment so two people can't overpay at the same moment.
         e = conn.execute(
-            """select e.total_fee, e.status, s.status as student_status, s.branch_id
+            """select e.total_fee, e.status, s.status as student_status, s.branch_id, s.id as student_id
                from enrollments e join students s on s.id = e.student_id
                where e.id = %s for update of e""",
             (body.enrollment_id,),
@@ -397,9 +407,11 @@ def add_payment(body: PaymentIn, user: User = Depends(require(*ALL_ROLES))):
                returning code, next_receipt - 1 as n""", (at,)
         ).fetchone()
         row = conn.execute(
-            """insert into payments (enrollment_id, amount, paid_date, mode, received_by, paid_at_branch_id, receipt_no)
-               values (%s, %s, %s, %s, %s::uuid, %s, %s) returning id, receipt_no""",
-            (body.enrollment_id, amount, body.paid_date, body.mode, user.id, at, f"{n['code']}-{n['n']}"),
+            """insert into payments (enrollment_id, amount, paid_date, mode, received_by, paid_at_branch_id,
+                                     receipt_no, branch_id)
+               values (%s, %s, %s, %s, %s::uuid, %s, %s, %s) returning id, receipt_no""",
+            (body.enrollment_id, amount, body.paid_date, body.mode, user.id, at, f"{n['code']}-{n['n']}",
+             branch_on(conn, e["student_id"], body.paid_date, e["branch_id"])),
         ).fetchone()
     return {"payment_id": row["id"], "receipt_no": row["receipt_no"], "balance_after": balance - amount}
 
@@ -606,21 +618,32 @@ def load_students(conn, where: str, params: dict) -> list[dict]:
     payments = conn.execute(
         """select p.enrollment_id, p.paid_date as date, p.receipt_no as receipt, p.mode,
                   p.amount, coalesce(r.full_name, '') as by,
-                  pb.id as at, pb.code as at_code, pb.name as at_name, coalesce(pb.address, '') as at_address
+                  pb.id as at, pb.code as at_code, pb.name as at_name, coalesce(pb.address, '') as at_address,
+                  coalesce(p.branch_id, s.branch_id) as rev
            from payments p left join profiles r on r.id = p.received_by
            join enrollments e on e.id = p.enrollment_id join students s on s.id = e.student_id
            join branches pb on pb.id = coalesce(p.paid_at_branch_id, s.branch_id)
            where p.enrollment_id = any(%s::bigint[])
            order by p.enrollment_id, p.paid_date, p.id""", (eids,)
     ).fetchall()
-    by_e_sched, by_e_pay = {}, {}
+    moves = conn.execute(
+        """select t.student_id, t.moved_on as on, t.reason, coalesce(m.full_name, '') as by,
+                  t.from_branch_id as "from", fb.name as from_name, t.to_branch_id as "to", tb.name as to_name
+           from student_transfers t join branches fb on fb.id = t.from_branch_id
+           join branches tb on tb.id = t.to_branch_id left join profiles m on m.id = t.moved_by
+           where t.student_id = any(%s::bigint[]) order by t.moved_on, t.id""", ([x["sid"] for x in students],)
+    ).fetchall()
+    by_e_sched, by_e_pay, by_s_moves = {}, {}, {}
     for t in schedule:
         by_e_sched.setdefault(t.pop("enrollment_id"), []).append(t)
     for p in payments:
         by_e_pay.setdefault(p.pop("enrollment_id"), []).append(p)
+    for mv in moves:
+        by_s_moves.setdefault(mv.pop("student_id"), []).append(mv)
     for x in students:
         x["schedule"] = by_e_sched.get(x["eid"], [])
         x["payments"] = by_e_pay.get(x["eid"], [])
+        x["moves"] = by_s_moves.get(x["sid"], [])
     return students
 
 
@@ -634,8 +657,10 @@ def bootstrap(user: User = Depends(current_user)):
         ).fetchall()
         branches = list_branches_for(conn, user)
         students = load_students(conn, STUDENT_WHERE, user.scope())
+        # Names of every branch, for showing where a student moved to or from.
+        all_branches = conn.execute("select id, name, code, active from branches order by name").fetchall()
     return {"courses": courses, "branches": branches, "students": students,
-            "my_branches": user.branches}
+            "my_branches": user.branches, "all_branches": all_branches}
 
 
 @app.get("/students/lookup")
@@ -654,6 +679,52 @@ def lookup_student(q: str, user: User = Depends(require(*ALL_ROLES))):
     with pool.connection() as conn:
         found = load_students(conn, where, params)
     return found[:5]
+
+
+# ---------- branch transfer ----------
+
+class TransferIn(BaseModel):
+    to_branch_id: int
+    moved_on: date = Field(default_factory=date.today)
+    reason: Optional[str] = Field(default=None, max_length=300)
+
+
+@app.post("/students/{student_id}/transfer")
+def transfer(student_id: int, body: TransferIn, user: User = Depends(require(*MANAGEMENT))):
+    """Move a student to another branch. Their balance and installments move with them.
+    Payments dated before the move keep counting towards the old branch."""
+    with pool.connection() as conn:
+        s = check_student(conn, user, student_id)
+        s = conn.execute("select id, status, branch_id, joined_on from students where id = %s for update",
+                         (student_id,)).fetchone()
+        if s["status"] != "Active":
+            raise HTTPException(409, "Reactivate the student before moving them.")
+        if body.to_branch_id == s["branch_id"]:
+            raise HTTPException(422, "The student is already at that branch.")
+        if not conn.execute("select 1 from branches where id = %s and active", (body.to_branch_id,)).fetchone():
+            raise HTTPException(422, "Choose an active branch.")
+        if body.moved_on > date.today():
+            raise HTTPException(422, "The move date can't be in the future.")
+        last = conn.execute("select max(moved_on) as d from student_transfers where student_id = %s",
+                            (student_id,)).fetchone()["d"]
+        floor = max(d for d in (s["joined_on"], last) if d)
+        if body.moved_on < floor:
+            raise HTTPException(422, f"The move date can't be before {floor:%d %b %Y}.")
+        conn.execute(
+            """insert into student_transfers (student_id, from_branch_id, to_branch_id, moved_on, reason, moved_by)
+               values (%s, %s, %s, %s, %s, %s::uuid)""",
+            (student_id, s["branch_id"], body.to_branch_id, body.moved_on, clean(body.reason), user.id),
+        )
+        conn.execute("update students set branch_id = %s where id = %s", (body.to_branch_id, student_id))
+        # Payments already recorded stay with the old branch, unless dated after the move
+        # (a move entered late, with payments the new branch has taken since).
+        moved = conn.execute(
+            """update payments p set branch_id = %s from enrollments e
+               where e.id = p.enrollment_id and e.student_id = %s and p.paid_date > %s
+                 and p.branch_id = %s returning p.id""",
+            (body.to_branch_id, student_id, body.moved_on, s["branch_id"]),
+        ).fetchall()
+    return {"student_id": student_id, "branch_id": body.to_branch_id, "payments_moved": len(moved)}
 
 
 # ---------- deactivate and reactivate ----------

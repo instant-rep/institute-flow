@@ -356,7 +356,18 @@ function branchList() {
   const all = (db && db.branches) || [];
   return LIVE || isOwner() ? all : all.filter(b => ((me && me.branches) || []).includes(b.id));
 }
-const branchById = id => ((db && db.branches) || []).find(b => b.id === Number(id)) || null;
+const branchById = id => ((db && db.branches) || []).find(b => b.id === Number(id))
+  || ((db && db.all_branches) || []).find(b => b.id === Number(id)) || null;
+// Branch moves: "Joined Velachery 04 Sep 2026 · Shifted to Thoraipakkam 15 Nov 2026 (by Ravi, moved house)".
+function moveText(s) {
+  const mv = s.moves || [];
+  if (!mv.length) return '';
+  const nm = (id, n) => n || (branchById(id) || {}).name || '';
+  return 'Joined ' + nm(mv[0].from, mv[0].from_name) + ' ' + showDate(s.joined) + mv.map(m => ' · Shifted to ' + nm(m.to, m.to_name) + ' ' + showDate(m.on)
+    + (m.by || m.reason ? ' (' + [m.by && m.by !== 'seed' ? 'by ' + m.by : '', m.reason].filter(Boolean).join(', ') + ')' : '')).join('');
+}
+// Branches a student can be moved to: every active branch except their current one.
+const moveTargets = s => (LIVE ? (db.all_branches || []) : (db.branches || [])).filter(b => b.active && b.id !== s.branch);
 const bName = s => (branchById(s.branch) || {}).name || s.branchName || '';
 const bCode = s => (branchById(s.branch) || {}).code || s.branchCode || '';
 // Where a payment was made (older demo payments: the student's own branch).
@@ -409,11 +420,16 @@ function newStudent(name, phone, course, total, terms, interval, joined, branch)
           status: 'Active', leftDate: null, leftReason: null, deactivatedBy: null,
           schedule: makeSchedule(total, terms, interval, joined), payments: []};
 }
+// The student's branch on a day: the branch they left in their first move after it.
+function branchOnDay(s, day) {
+  const m = (s.moves || []).find(x => x.on > day);
+  return m ? m.from : s.branch;
+}
 function pay(s, amount, mode, date, by, at) {
   const b = branchById(at || s.branch);
   if (!b) { s.payments.push({date, receipt: 'R-' + db.nextReceipt++, mode, amount, by: by || 'seed'}); return; }
   b.next = b.next || 1001;
-  s.payments.push({date, receipt: b.code + '-' + b.next++, mode, amount, by: by || 'seed', at: b.id});
+  s.payments.push({date, receipt: b.code + '-' + b.next++, mode, amount, by: by || 'seed', at: b.id, rev: branchOnDay(s, date)});
 }
 function seed() {
   db = {nextId: 1, nextReceipt: 1001, students: [], branches: DEFAULT_BRANCHES()};
@@ -759,11 +775,13 @@ function showDetail(id) {
         <div class="avatar" style="background:var(--brand);color:#fff;width:48px;height:48px;font-size:18px">${esc(s.name[0].toUpperCase())}</div>
         <div><div style="font-size:19px;font-weight:650">${esc(s.name)} <span class="tag ${s.status}" style="vertical-align:2px">${s.status}</span></div>
           <div class="muted">${esc(s.phone)}${s.email ? ' · ' + esc(s.email) : ''} · ${s.joined > today() ? 'Joins' : 'Joined'} ${showDate(s.joined)}${bName(s) ? ' · ' + esc(bName(s)) + ' branch' : ''}</div>
-          ${left ? `<div class="muted">Left on ${showDate(s.leftDate)}: ${esc(s.leftReason)} (by ${esc(s.deactivatedBy)})</div>` : ''}</div>
+          ${left ? `<div class="muted">Left on ${showDate(s.leftDate)}: ${esc(s.leftReason)} (by ${esc(s.deactivatedBy)})</div>` : ''}
+          ${moveText(s) ? `<div class="muted">${esc(moveText(s))}</div>` : ''}</div>
       </div>
       <div class="noprint" style="display:flex;gap:8px;flex-wrap:wrap">
         <button onclick="go(tab)">Back</button>
         <button id="pdfbtn" onclick="exportStudentPdf('${s.id}')">Download PDF</button>
+        ${canDeactivate() && !isGuest(s) && !left && moveTargets(s).length ? `<button onclick="transferModal('${s.id}')">Transfer branch</button>` : ''}
         ${canDeactivate() && !isGuest(s) ? (left ? `<button onclick="reactivate('${s.id}')">Reactivate</button>`
                                   : `<button class="danger" onclick="deactivate('${s.id}')">Deactivate</button>`) : ''}
       </div>
@@ -815,6 +833,38 @@ function addPayment(id) {
 // Deactivate asks for a reason in an in-page form, so it works from the Students tab and the profile page.
 function afterStatusChange(id) {
   if (tab === 'students' && $('srows')) drawStudents(); else showDetail(id);
+}
+function transferModal(id) {
+  const s = db.students.find(x => x.id === id), list = moveTargets(s);
+  openModal(`<h2 id="mt">Move ${esc(s.name)} to another branch</h2>
+    <div class="muted">Now at ${esc(bName(s))}. The balance and installments move with them. Payments made before the move date keep counting for ${esc(bName(s))}, and their receipts don't change.</div>
+    <div class="f"><label>New branch</label><select id="tb">${list.map(b => `<option value="${b.id}">${esc(b.name)} (${esc(b.code)})</option>`).join('')}</select></div>
+    <div class="f"><label>Moved on</label><input id="td" type="date" value="${today()}" max="${today()}" min="${(s.moves || []).length ? s.moves[s.moves.length - 1].on : s.joined}"></div>
+    <div class="f"><label>Reason (optional)</label><input id="tr" placeholder="e.g. moved house, batch timing"></div>
+    <div class="err" id="terr"></div>
+    <div class="actions"><button onclick="closeModal()">Cancel</button><button class="primary" onclick="confirmTransfer('${s.id}')">Move student</button></div>`);
+}
+function confirmTransfer(id) {
+  const s = db.students.find(x => x.id === id), to = Number($('tb').value), d = $('td').value, reason = $('tr').value.trim(), err = $('terr');
+  const floor = (s.moves || []).length ? s.moves[s.moves.length - 1].on : s.joined;
+  if (!d) { err.textContent = 'Choose the date of the move.'; return; }
+  if (d > today()) { err.textContent = 'The move date can\'t be in the future.'; return; }
+  if (d < floor) { err.textContent = 'The move date can\'t be before ' + showDate(floor) + '.'; return; }
+  const after = () => {
+    closeModal();
+    const still = db.students.find(x => x.id === id);
+    if (still && !isGuest(still)) showDetail(id);
+    else { lastMsg = ''; tab = 'students'; render(); }
+  };
+  if (LIVE) {
+    liveSave(event.target, err, () => api('/students/' + s.sid + '/transfer', {to_branch_id: to, moved_on: d, reason: reason || null}))
+      .then(after, () => {});
+    return;
+  }
+  s.moves = s.moves || [];
+  s.moves.push({from: s.branch, to, on: d, reason, by: me.name});
+  s.payments.forEach(p => { if (p.date > d && (p.rev || s.branch) === s.branch) p.rev = to; else if (!p.rev) p.rev = s.branch; });
+  s.branch = to; save(); after();
 }
 function deactivate(id) {
   if (!canDeactivate()) return;
@@ -1155,7 +1205,8 @@ function drawStudents() {
       ? `<button class="sm" onclick="event.stopPropagation();reactivate('${s.id}')">Reactivate</button>`
       : `<button class="sm danger" onclick="event.stopPropagation();deactivate('${s.id}')">Deactivate</button>`) : ''}</div>`;
   const bal = s => `<span class="${balanceOf(s) > 0 ? 'neg' : 'pos'}">${fmt(balanceOf(s))}</span>`;
-  const sub = s => (s.status === 'Left' ? `Left ${showDate(s.leftDate)}` : s.id) + (multiBranch() ? ' · ' + esc(bCode(s)) : '');
+  const sub = s => (s.status === 'Left' ? `Left ${showDate(s.leftDate)}` : s.id) + (multiBranch() ? ' · ' + esc(bCode(s)) : '')
+    + ((s.moves || []).length ? ' · Shifted' : '');
   $('srows').innerHTML = list.map(s => `
     <tr class="click" onclick="showDetail('${s.id}')">
       <td><div class="who-cell"><div class="mini ${s.status === 'Left' ? 'off' : ''}">${esc(s.name[0].toUpperCase())}</div>
@@ -1452,6 +1503,7 @@ function exportStudentPdf(id) {
     doc.text(info, 14, y + 7);
     y += 12;
     if (left) { doc.text('Left on ' + showDate(s.leftDate) + ': ' + (s.leftReason || '') + ' (by ' + s.deactivatedBy + ')', 14, y); y += 6; }
+    if (moveText(s)) { const t = doc.splitTextToSize(moveText(s), 180); doc.text(t, 14, y); y += t.length * 4.5 + 1.5; }
     doc.setTextColor(...INK);
     y = summaryBoxes(doc, y + 1, [['Total fee', rs(s.total)], ['Paid', rs(paidOf(s)), GREEN],
       [left ? 'Unpaid (recovery)' : 'Balance', rs(bal), bal > 0 ? RED : GREEN], ['Next due', nd ? showDate(nd.due) : '-']]);
