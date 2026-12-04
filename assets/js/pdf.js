@@ -19,8 +19,10 @@ const cleanGstin = v => String(v || '').replace(/\s/g, '').toUpperCase();
 const branchGst = id => ((branchById(id) || {}).gstin) || COMPANY.gst;
 // A receipt keeps the GSTIN it was issued with, so later changes never alter it.
 const receiptGst = (s, p) => p.gstin || branchGst(payAt(s, p));
-// Reports: the picked branch's GSTIN, or the company's for all branches.
-const reportGst = () => curBranch ? branchGst(curBranch) : COMPANY.gst;
+// Reports: the picked branch's GSTIN (or the only branch of a one-branch login),
+// else the company's for all branches.
+const reportBranch = () => curBranch || (branchList().length === 1 ? branchList()[0].id : '');
+const reportGst = () => reportBranch() ? branchGst(reportBranch()) : COMPANY.gst;
 const PDF_LIBS = ['https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js',
                   'https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js'];
 let pdfReady = null;
