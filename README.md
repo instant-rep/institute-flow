@@ -45,3 +45,14 @@ Copy `access_token` from the reply, click Authorize in /docs, and paste it.
 | GET | /reports/students.csv | all |
 | POST | /students/{id}/deactivate, /reactivate | owner, manager |
 | GET | /dashboard | owner, manager |
+
+## Live demo on Vercel (no backend yet)
+
+`vercel.json` and `.vercelignore` publish only `fee-manager.html` as a static site, so Vercel gives a free `*.vercel.app` link to share.
+The demo saves data in each visitor's own browser (localStorage), so every visitor sees the same sample students and their changes stay on their device.
+
+1. vercel.com > Add New > Project > import `instant-rep/institute-flow`.
+2. Framework preset: Other. Leave build settings empty. Click Deploy.
+3. Share the `https://<project-name>.vercel.app` link. Every push to `main` redeploys it.
+
+Once the screen is connected to the API, remove the backend lines from `.vercelignore` and add the `env.example` values in Vercel > Settings > Environment Variables.
