@@ -1,0 +1,73 @@
+// Installment schedules, demo seed data and fee status calculations.
+function makeSchedule(total, terms, interval, joined) {
+  const each = Math.floor(total / terms), list = [];
+  for (let i = 0; i < terms; i++) {
+    list.push({term: i + 1, due: addMonths(joined, i * interval), amount: i === terms - 1 ? total - each * (terms - 1) : each});
+  }
+  return list;
+}
+function joinCell(s) {
+  return showDate(s.joined) + (s.joined > today() ? '<span class="sub">Starts soon</span>' : '');
+}
+function newStudent(name, phone, course, total, terms, interval, joined, branch) {
+  return {id: 'STU-' + String(db.nextId++).padStart(4, '0'), name, phone, course, total, joined, branch: branch || 1,
+          status: 'Active', leftDate: null, leftReason: null, deactivatedBy: null,
+          schedule: makeSchedule(total, terms, interval, joined), payments: []};
+}
+// The student's branch on a day: the branch they left in their first move after it.
+function branchOnDay(s, day) {
+  const m = (s.moves || []).find(x => x.on > day);
+  return m ? m.from : s.branch;
+}
+function pay(s, amount, mode, date, by, at) {
+  const b = branchById(at || s.branch);
+  if (!b) { s.payments.push({date, receipt: 'R-' + db.nextReceipt++, mode, amount, by: by || 'seed'}); return; }
+  b.next = b.next || 1001;
+  s.payments.push({date, receipt: b.code + '-' + b.next++, mode, amount, by: by || 'seed', at: b.id, rev: branchOnDay(s, date)});
+}
+function seed() {
+  db = {nextId: 1, nextReceipt: 1001, students: [], branches: DEFAULT_BRANCHES()};
+  const t = today();
+  const a = newStudent('Ravi Kumar', '98765 43210', 'Full Stack Development', 60000, 4, 2, addMonths(t, -5));
+  pay(a, 15000, 'UPI', a.joined); pay(a, 15000, 'Cash', addMonths(a.joined, 2));
+  const b = newStudent('Anitha S', '98411 22334', 'Data Analytics', 45000, 3, 1, addMonths(t, -3), 2);
+  pay(b, 15000, 'UPI', b.joined); pay(b, 15000, 'UPI', addMonths(b.joined, 1)); pay(b, 15000, 'Card', addMonths(b.joined, 2));
+  const c = newStudent('Suresh M', '97890 55667', 'Full Stack Development', 60000, 4, 3, addMonths(t, -7));
+  pay(c, 15000, 'Cash', c.joined);
+  const d = newStudent('Meena R', '99620 11880', 'Digital Marketing', 30000, 2, 2, addMonths(t, -6));
+  pay(d, 15000, 'UPI', d.joined);
+  d.status = 'Left'; d.leftDate = addMonths(t, -3); d.leftReason = 'Shifted to another city'; d.deactivatedBy = 'manager';
+  const e = newStudent('Karthik V', '90030 77412', 'Data Analytics', 45000, 3, 1, addDays(t, -10), 2);
+  pay(e, 15000, 'UPI', e.joined);
+  db.students.push(a, b, c, d, e);
+  save();
+}
+// Demo data saved before branches existed: everyone goes to the first branch.
+function upgradeDemo() {
+  if (!db || db.branches) return;
+  db.branches = DEFAULT_BRANCHES();
+  db.students.forEach(s => { if (!s.branch) s.branch = 1; });
+  save();
+}
+function save() { repCache = null; if (!LIVE) localStorage.setItem(KEY, JSON.stringify(db)); }
+
+const paidOf = s => s.payments.reduce((x, p) => x + p.amount, 0);
+const balanceOf = s => s.total - paidOf(s);
+
+function termRows(s) {
+  const paid = paidOf(s); let cum = 0;
+  return s.schedule.map(t => {
+    const prev = cum; cum += t.amount; let st;
+    if (paid >= cum) st = 'Paid';
+    else if (s.status === 'Left') st = 'Cancelled';
+    else if (t.due < today()) st = 'Overdue';
+    else if (paid > prev) st = 'Partial';
+    else if (t.due <= addDays(today(), 15)) st = 'Due';
+    else st = 'Upcoming';
+    return {...t, status: st, remaining: Math.min(t.amount, cum - paid)};
+  });
+}
+function nextDue(s) {
+  if (s.status === 'Left') return null;
+  return termRows(s).find(t => t.status !== 'Paid') || null;
+}
