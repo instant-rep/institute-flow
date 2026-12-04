@@ -142,7 +142,7 @@ function render() {
   $('top').innerHTML = `
     <div class="brand">${LOGO(40)}<b>${BRAND.name}</b></div>
     <nav>${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" onclick="go('${k}')">${ICONS[k]}${l}</button>`).join('')}</nav>
-    <div class="who"><div class="u"><div class="avatar" title="Sign out" onclick="if(matchMedia('(max-width:600px)').matches)openAccount()">${esc(me.name[0].toUpperCase())}</div><div><b>${esc(me.name)}</b><small>${me.role}</small></div></div>
+    <div class="who"><div class="u"><div class="avatar" title="Sign out" onclick="if(matchMedia('(max-width:600px)').matches)openAccount()">${esc(me.name[0].toUpperCase())}</div><div><b>${esc(me.name)}</b><small>${me.role}</small><small class="wb" title="${esc(myBranchText())}">${esc(myBranchText())}</small></div></div>
       <button onclick="logout()">Sign out</button></div>`;
   if (tab === 'dashboard' && canSeeDashboard()) showDashboard();
   else if (tab === 'students') showStudents();
@@ -161,7 +161,7 @@ function openAccount() {
   m.innerHTML = `<div class="modal" role="dialog" aria-modal="true">
     <div style="display:flex;align-items:center;gap:12px;margin-bottom:18px">
       <div class="avatar" style="background:var(--brand);color:#fff;width:44px;height:44px">${esc(me.name[0].toUpperCase())}</div>
-      <div><b style="font-size:16px">${esc(me.name)}</b><div class="muted">${me.role}</div></div></div>
+      <div><b style="font-size:16px">${esc(me.name)}</b><div class="muted">${me.role} · ${esc(myBranchText())}</div></div></div>
     <div class="actions" style="margin-top:0"><button onclick="closeModal()">Close</button>
       <button class="primary" onclick="closeModal();logout()">Sign out</button></div></div>`;
   document.body.appendChild(m);

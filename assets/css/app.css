@@ -27,7 +27,8 @@ nav button.on::before{content:"";position:absolute;left:-14px;top:9px;bottom:9px
 .who .u{display:flex;align-items:center;gap:10px;margin-bottom:12px}
 .avatar{width:36px;height:36px;border-radius:50%;background:#ffffff1f;display:grid;place-items:center;font-weight:600}
 .who b{display:block;font-weight:600;font-size:13.5px;line-height:1.2}
-.who small{color:#ffffff88;font-size:12px}
+.who small{display:block;color:#ffffff88;font-size:12px}
+.who small.wb{color:#ffb47a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px}
 .who button{width:100%;background:transparent;color:#fff;border:1px solid #ffffff3d;height:38px}
 .who button:hover{background:#ffffff14}
 main{flex:1;min-width:0;padding:30px 40px 60px}

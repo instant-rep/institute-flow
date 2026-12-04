@@ -10,6 +10,13 @@ function branchList() {
   const all = (db && db.branches) || [];
   return LIVE || isOwner() ? all : all.filter(b => ((me && me.branches) || []).includes(b.id));
 }
+// Where this login works: "All branches" for the owner, else their branch names.
+function myBranchText() {
+  if (!me) return '';
+  if (isOwner()) return 'All branches';
+  const names = (me.branches || []).map(id => (branchById(id) || {}).name).filter(Boolean);
+  return names.length ? names.join(', ') : 'No branch yet';
+}
 const branchById = id => ((db && db.branches) || []).find(b => b.id === Number(id))
   || ((db && db.all_branches) || []).find(b => b.id === Number(id)) || null;
 // Branch moves: "Joined Velachery 04 Sep 2026 · Shifted to Thoraipakkam 15 Nov 2026 (by Ravi, moved house)".
