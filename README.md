@@ -45,7 +45,20 @@ Copy `access_token` from the reply, click Authorize in /docs, and paste it.
 | GET | /students/{id}/report | all (student-wise report) |
 | GET | /reports/students.csv | all |
 | POST | /students/{id}/deactivate, /reactivate | owner, manager |
-| GET | /dashboard | owner, manager |
+| GET | /dashboard | owner, manager (`?branch=` for one branch) |
+| GET | /branches | all (owner: every branch; others: their own) |
+| POST, PUT | /branches, /branches/{id} | owner |
+| PUT | /users/{id}/branches | owner; manager for staff at their branches |
+
+Managers and staff only see students of the branches they are linked to (`user_branches`).
+Owners see every branch.
+
+## Database updates
+
+Run each file in `migrations/` once, in order, in Supabase > SQL Editor, **before** merging
+the pull request that needs it. Each one is safe to run on live data.
+
+- `001_branches.sql`: branches, branch codes, and which logins work at which branch.
 
 ## Hosting on Vercel
 
