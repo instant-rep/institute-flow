@@ -129,7 +129,7 @@ tfoot td{font-weight:600;background:#fafbfd;border-top:1px solid var(--line);bor
 .login{width:100%;max-width:410px;padding:34px;margin:0}
 .login .mark{margin-bottom:16px;width:46px;height:46px;font-size:20px}
 .login h1{font-size:23px;margin:0 0 4px;font-weight:650}
-.hint{background:var(--bg);border-radius:10px;padding:12px 14px;font-size:12.5px;color:var(--muted);margin-top:18px}
+.hint{background:var(--bg);border-radius:10px;padding:12px 14px;font-size:12.5px;color:var(--muted);margin-top:18px;line-height:1.5}
 
 .logo{display:grid;place-items:center;flex:none;border-radius:13px;background:#101010;box-shadow:0 4px 14px rgba(0,0,0,.25);overflow:hidden}
 .logo img{width:84%;height:84%;object-fit:contain;display:block}
@@ -138,8 +138,8 @@ body.auth .wrap{max-width:none}
 .auth-grid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);min-height:100vh}
 .auth-art{background:radial-gradient(circle at 18% 8%,#223f82 0,transparent 55%),linear-gradient(160deg,#0f1b2d,#14264a);color:#fff;padding:48px 56px;display:flex;flex-direction:column;justify-content:space-between;gap:40px}
 .auth-brand{display:flex;align-items:center;gap:14px}
-.auth-brand b{display:block;font-size:24px;font-weight:700;letter-spacing:.06em;color:#ff9a4e}
-.auth-brand small{color:#ffffffc0;font-size:13px;font-weight:500;letter-spacing:.02em}
+.auth-brand b{display:block;font-size:30px;line-height:1.05;font-weight:800;letter-spacing:.04em;color:#ff9a4e}
+.auth-brand small{display:block;margin-top:5px;color:#fff;font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
 .auth-art h2{font-size:32px;line-height:1.22;font-weight:650;letter-spacing:-.5px;margin:0 0 26px;max-width:430px}
 .auth-art ul{list-style:none;padding:0;margin:0;display:grid;gap:15px;color:#ffffffd0}
 .auth-art li{display:flex;gap:12px;align-items:center}
@@ -148,8 +148,21 @@ body.auth .wrap{max-width:none}
 .auth-form{display:grid;place-items:center;padding:32px;background:var(--bg)}
 .auth-card{width:100%;max-width:400px}
 .auth-card h1{font-size:26px;font-weight:650;margin:0 0 4px;letter-spacing:-.3px}
-.auth-logo-m{display:none;margin-bottom:18px}
-@media(max-width:900px){.auth-grid{grid-template-columns:1fr}.auth-art{display:none}.auth-logo-m{display:block}}
+.auth-art .logo{border-radius:16px}
+/* phones and tablets: dark brand header with the full logo, sign-in card below it */
+@media(max-width:900px){
+  .auth-grid{grid-template-columns:1fr;grid-template-rows:auto 1fr;min-height:100vh;min-height:100dvh}
+  .auth-art{padding:max(34px,env(safe-area-inset-top)) 24px 58px;gap:22px;justify-content:flex-start;align-items:center;text-align:center}
+  .auth-brand{flex-direction:column;gap:12px}
+  .auth-brand .logo{width:76px!important;height:76px!important;border-radius:20px}
+  .auth-brand b{font-size:32px}
+  .auth-brand small{font-size:10.5px;letter-spacing:.08em}
+  .auth-art h2{font-size:17px;font-weight:500;color:#ffffffc8;margin:0;max-width:none;letter-spacing:0}
+  .auth-art ul,.auth-art>small{display:none}
+  .auth-form{place-items:start center;padding:0 16px 32px;background:var(--bg)}
+  .auth-card{background:#fff;border:1px solid var(--line);border-radius:20px;padding:26px 22px 24px;margin-top:-34px;box-shadow:0 12px 32px rgba(15,27,45,.12);max-width:440px}
+  .auth-card h1{font-size:23px}
+}
 @media(max-width:1100px){.split{grid-template-columns:minmax(0,1fr)}.prevcard{position:static}}
 /* students tab */
 .chips{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
@@ -444,7 +457,7 @@ function render() {
     $('app').innerHTML = `
     <div class="auth-grid">
       <section class="auth-art">
-        <div class="auth-brand">${LOGO(52)}<div><b>${BRAND.name}</b><small>${BRAND.sub}</small></div></div>
+        <div class="auth-brand">${LOGO(64)}<div><b>${BRAND.name}</b><small>${BRAND.sub.replace(/·/g, "•")}</small></div></div>
         <div>
           <h2>${BRAND.tagline}</h2>
           <ul>
@@ -457,7 +470,6 @@ function render() {
       </section>
       <section class="auth-form">
         <div class="auth-card">
-          <div class="auth-logo-m">${LOGO(46)}</div>
           <h1>Welcome back</h1>
           <div class="muted" style="margin-bottom:26px">Sign in to Seeyam fee manager</div>
           <label>${LIVE ? 'Email' : 'Username'}</label><input id="lu" ${LIVE ? 'type="email" autocomplete="email"' : 'autocomplete="username"'} onkeydown="if(event.key==='Enter')$('lp').focus()">
