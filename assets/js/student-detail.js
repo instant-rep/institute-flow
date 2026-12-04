@@ -11,11 +11,13 @@ function showDetail(id) {
         <div><div style="font-size:19px;font-weight:650">${esc(s.name)} <span class="tag ${s.status}" style="vertical-align:2px">${s.status}</span></div>
           <div class="muted">${esc(s.phone)}${s.email ? ' · ' + esc(s.email) : ''} · ${s.joined > today() ? 'Joins' : 'Joined'} ${showDate(s.joined)}${bName(s) ? ' · ' + esc(bName(s)) + ' branch' : ''}</div>
           ${left ? `<div class="muted">Left on ${showDate(s.leftDate)}: ${esc(s.leftReason)} (by ${esc(s.deactivatedBy)})</div>` : ''}
-          ${moveText(s) ? `<div class="muted">${esc(moveText(s))}</div>` : ''}</div>
+          ${moveText(s) ? `<div class="muted">${esc(moveText(s))}</div>` : ''}
+          ${batchText(s) ? `<div class="muted">${esc(batchText(s))}</div>` : ''}</div>
       </div>
       <div class="noprint" style="display:flex;gap:8px;flex-wrap:wrap">
         <button onclick="go(tab)">Back</button>
         <button id="pdfbtn" onclick="exportStudentPdf('${s.id}')">Download PDF</button>
+        ${canPickBatch(s) ? `<button onclick="batchPick('${s.id}')">${s.batch ? 'Change batch' : 'Add to batch'}</button>` : ''}
         ${canDeactivate() && !isGuest(s) && !left && moveTargets(s).length ? `<button onclick="transferModal('${s.id}')">Transfer branch</button>` : ''}
         ${canDeactivate() && !isGuest(s) ? (left ? `<button onclick="reactivate('${s.id}')">Reactivate</button>`
                                   : `<button class="danger" onclick="deactivate('${s.id}')">Deactivate</button>`) : ''}

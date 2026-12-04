@@ -40,10 +40,17 @@ function seed() {
   const e = newStudent('Karthik V', '90030 77412', 'Data Analytics', 45000, 3, 1, addDays(t, -10), 2);
   pay(e, 15000, 'UPI', e.joined);
   db.students.push(a, b, c, d, e);
+  demoBatches(); b.batch = 1; e.batch = 1;
   save();
+}
+// A sample trainer and batch for the demo.
+function demoBatches() {
+  db.trainers = [{id: 1, name: 'Arun T', phone: '98400 11223', email: '', skills: 'Python, SQL, Power BI', active: true}];
+  db.batches = [{id: 1, name: 'Data Analytics evening', branch: 2, course: 'Data Analytics', trainer: 1, timing: 'Mon to Fri, 6 to 8 PM', start_date: null, seats: 20, active: true}];
 }
 // Demo data saved before branches existed: everyone goes to the first branch.
 function upgradeDemo() {
+  if (db && !db.trainers) { demoBatches(); save(); }
   if (!db || db.branches) return;
   db.branches = DEFAULT_BRANCHES();
   db.students.forEach(s => { if (!s.branch) s.branch = 1; });

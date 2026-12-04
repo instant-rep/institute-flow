@@ -59,6 +59,33 @@ create table students (
   created_at     timestamptz not null default now()
 );
 
+-- People who teach. Not logins: just a name and contact details.
+create table trainers (
+  id         bigint generated always as identity primary key,
+  name       text not null,
+  phone      text,
+  email      text,
+  skills     text,                       -- what they teach, free text
+  active     boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+-- A group of students of one course at one branch, with a timing and a trainer.
+create table batches (
+  id         bigint generated always as identity primary key,
+  name       text not null,
+  branch_id  bigint not null references branches(id),
+  course_id  bigint not null references courses(id),
+  trainer_id bigint references trainers(id),
+  timing     text,                       -- e.g. "Mon to Fri, 7 to 9 AM"
+  start_date date,
+  seats      int check (seats is null or seats > 0),
+  active     boolean not null default true,
+  created_at timestamptz not null default now()
+);
+create unique index batches_branch_name_idx on batches (branch_id, lower(name));
+create index batches_branch_idx on batches (branch_id);
+
 create table enrollments (
   id           bigint generated always as identity primary key,
   student_id   bigint not null references students(id),
@@ -67,6 +94,7 @@ create table enrollments (
   installments int not null check (installments between 1 and 24),
   start_date   date not null,
   status       text not null default 'Active' check (status in ('Active', 'Cancelled')),
+  batch_id     bigint references batches(id),  -- the batch they attend (optional)
   created_at   timestamptz not null default now()
 );
 
@@ -95,6 +123,7 @@ create table payments (
 );
 
 create index on enrollments (student_id);
+create index enrollments_batch_idx on enrollments (batch_id);
 create index on fee_schedule (enrollment_id);
 create index on payments (enrollment_id);
 create index on payments (paid_date);
@@ -173,6 +202,8 @@ alter table payments     enable row level security;
 alter table branches     enable row level security;
 alter table user_branches enable row level security;
 alter table student_transfers enable row level security;
+alter table trainers     enable row level security;
+alter table batches      enable row level security;
 
 revoke all on all tables    in schema public from anon, authenticated;
 revoke all on all sequences in schema public from anon, authenticated;

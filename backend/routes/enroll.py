@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from backend.auth import ALL_ROLES, User, check_student, in_scope, require
 from backend.config import pool
+from backend.routes.batches import check_batch_for
 
 router = APIRouter()
 
@@ -27,6 +28,8 @@ class EnrollIn(BaseModel):
     start_date: date = Field(default_factory=date.today)
     # Branch for a new student. Can be left out when the login works at one branch only.
     branch_id: Optional[int] = None
+    # Optional batch of this branch and course.
+    batch_id: Optional[int] = None
 
 
 def pick_branch(conn, user: User, branch_id: Optional[int]) -> int:
@@ -60,7 +63,7 @@ def enroll(body: EnrollIn, user: User = Depends(require(*ALL_ROLES))):
             s = check_student(conn, user, body.student_id)
             if s["status"] != "Active":
                 raise HTTPException(409, "This student has left. Reactivate them first.")
-            sid = s["id"]
+            sid, bid = s["id"], s["branch_id"]
         else:
             bid = pick_branch(conn, user, body.branch_id)
             sid = conn.execute(
@@ -74,11 +77,13 @@ def enroll(body: EnrollIn, user: User = Depends(require(*ALL_ROLES))):
             "select 1 from courses where id = %s and active", (body.course_id,)
         ).fetchone():
             raise HTTPException(404, "Course not found.")
+        if body.batch_id is not None:
+            check_batch_for(conn, body.batch_id, bid, body.course_id)
 
         eid = conn.execute(
-            """insert into enrollments (student_id, course_id, total_fee, installments, start_date)
-               values (%s, %s, %s, %s, %s) returning id""",
-            (sid, body.course_id, total, body.installments, body.start_date),
+            """insert into enrollments (student_id, course_id, total_fee, installments, start_date, batch_id)
+               values (%s, %s, %s, %s, %s, %s) returning id""",
+            (sid, body.course_id, total, body.installments, body.start_date, body.batch_id),
         ).fetchone()["id"]
 
         terms = []

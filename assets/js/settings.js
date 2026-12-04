@@ -50,10 +50,11 @@ function showSettings() {
   ${isOwner() ? `<div class="card" style="margin-bottom:18px"><div class="head" style="margin-bottom:12px"><h2 style="margin:0">Branches</h2>
       <button class="primary sm" onclick="branchModal()">+ Add branch</button></div>
     <div id="blist"></div></div>` : ''}
+  ${canManageUsers() ? batchCards() : ''}
   ${canManageUsers() ? `<div class="card"><div class="head" style="margin-bottom:12px"><h2 style="margin:0">Who can sign in</h2></div>
     <div id="ulist"><div class="empty">Loading...</div></div></div>` : ''}`;
   if (isOwner()) drawBranches();
-  if (canManageUsers()) drawUsers();
+  if (canManageUsers()) { drawBatches(); drawTrainers(); drawUsers(); }
 }
 async function drawUsers() {
   try { await fetchUsers(); } catch (e) { $('ulist').innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
