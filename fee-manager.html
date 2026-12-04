@@ -69,6 +69,10 @@ main{flex:1;min-width:0;padding:30px 40px 60px}
 label{display:block;font-size:12.5px;font-weight:500;color:var(--muted);margin-bottom:6px}
 input,select{font:inherit;color:var(--text);height:44px;padding:0 13px;width:100%;border:1px solid #d6dce8;border-radius:10px;background:#fff;transition:border-color .15s,box-shadow .15s}
 input::placeholder{color:#a3adc0}
+/* iPhone Safari draws date boxes wider than the form and centres the text; keep them in line with other inputs */
+input[type=date]{-webkit-appearance:none;appearance:none;display:block;min-width:0;max-width:100%;box-sizing:border-box;text-align:left;line-height:42px}
+input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
+input[type=date]::-webkit-datetime-edit{padding:0}
 input:focus,select:focus{outline:none;border-color:var(--brand2);box-shadow:0 0 0 4px rgba(47,85,201,.13)}
 button{font:inherit;font-weight:500;height:44px;padding:0 20px;border-radius:10px;border:1px solid #d6dce8;background:#fff;color:var(--text);cursor:pointer;transition:transform .12s,box-shadow .12s,background .12s;display:inline-flex;align-items:center;justify-content:center;gap:8px}
 button:hover{background:#f6f8fc}
