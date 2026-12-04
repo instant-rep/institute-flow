@@ -1,0 +1,252 @@
+// Settings tab: my password, logins and branches.
+// ---------- Settings: my password, staff logins ----------
+const ROLE_LABEL = {owner: 'Owner', manager: 'Manager', staff: 'Staff'};
+const canManageUsers = () => me && (me.role === 'Owner' || me.role === 'Manager');
+function randomPassword() {
+  const c = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789', a = new Uint32Array(10);
+  crypto.getRandomValues(a); return [...a].map(x => c[x % c.length]).join('');
+}
+let usersCache = [];
+async function fetchUsers() {
+  if (LIVE) usersCache = await api('/users');
+  else {
+    usersCache = Object.entries(USERS).map(([k, u]) => ({id: k, name: k, email: '', role: u.role.toLowerCase(), active: !u.off,
+      branches: u.role === 'Owner' ? [] : (u.branches || [1])}));
+    if (!isOwner()) usersCache = usersCache.filter(u => u.id === me.name || u.branches.some(b => me.branches.includes(b)));
+  }
+  return usersCache;
+}
+function showSettings() {
+  setHead('Settings', 'Change your password' + (canManageUsers() ? ' and manage who can sign in.' : '.'));
+  const roles = me.role === 'Owner' ? ['staff', 'manager', 'owner'] : ['staff'];
+  $('app').innerHTML = `
+  <div class="two" style="margin-bottom:18px;align-items:start">
+    <div class="card"><h2>My account</h2>
+      <div class="who-cell" style="margin-bottom:18px"><div class="mini" style="width:44px;height:44px;font-size:16px">${esc(me.name[0].toUpperCase())}</div>
+        <div><b style="font-weight:600">${esc(me.name)}</b><span class="sub">${me.role}${me.email ? ' · ' + esc(me.email) : ''}</span></div></div>
+      <div class="sec" style="margin-bottom:14px">Change password</div>
+      <div class="f"><label>Current password</label><input id="cp0" type="password" autocomplete="current-password"></div>
+      <div class="f" style="margin-top:12px"><label>New password</label><input id="cp1" type="password" autocomplete="new-password" placeholder="At least 8 characters"></div>
+      <div class="f" style="margin-top:12px"><label>Confirm new password</label><input id="cp2" type="password" autocomplete="new-password"></div>
+      <div class="err" id="cperr"></div>
+      <div class="actions" style="margin-top:8px"><button class="primary" onclick="changeMyPassword()">Update password</button></div>
+    </div>
+    ${canManageUsers() ? `
+    <div class="card"><h2>Add a login</h2>
+      <p class="muted" style="margin:-6px 0 14px">${me.role === 'Owner' ? 'Staff can enroll students and record payments. Managers can also see the dashboard and deactivate students.' : 'You can add staff logins. Only the owner can add managers.'}</p>
+      <div class="fgrid">
+        <div class="s3"><label>Full name</label><input id="nu_name" placeholder="e.g. Priya S"></div>
+        <div class="s3"><label>${LIVE ? 'Email' : 'Username'}</label><input id="nu_email" ${LIVE ? 'type="email" placeholder="e.g. priya@gmail.com"' : 'placeholder="e.g. priya"'}></div>
+        <div class="s3"><label>Role</label><select id="nu_role" onchange="$('nu_bwrap').style.display = this.value === 'owner' ? 'none' : ''">${roles.map(r => `<option value="${r}">${ROLE_LABEL[r]}</option>`).join('')}</select></div>
+        <div class="s3"><label>Temporary password</label><div style="display:flex;gap:8px"><input id="nu_pass" value="${randomPassword()}" style="font-family:ui-monospace,Menlo,monospace"><button type="button" onclick="$('nu_pass').value=randomPassword()" title="New random password">New</button></div></div>
+      </div>
+      <div class="f" id="nu_bwrap"><label>Works at</label>${branchChecks('nu_b', assignable().length === 1 ? [assignable()[0].id] : curBranch ? [Number(curBranch)] : [])}
+        <span class="help">A manager can look after more than one branch. Owners see every branch.</span></div>
+      <span class="help">Share the ${LIVE ? 'email' : 'username'} and temporary password with them. They can change it here after signing in.</span>
+      <div class="err" id="nuerr"></div>
+      <div class="actions" style="margin-top:8px"><button class="primary" onclick="addLogin()">Add login</button></div>
+    </div>` : ''}
+  </div>
+  ${isOwner() ? `<div class="card" style="margin-bottom:18px"><div class="head" style="margin-bottom:12px"><h2 style="margin:0">Branches</h2>
+      <button class="primary sm" onclick="branchModal()">+ Add branch</button></div>
+    <div id="blist"></div></div>` : ''}
+  ${canManageUsers() ? `<div class="card"><div class="head" style="margin-bottom:12px"><h2 style="margin:0">Who can sign in</h2></div>
+    <div id="ulist"><div class="empty">Loading...</div></div></div>` : ''}`;
+  if (isOwner()) drawBranches();
+  if (canManageUsers()) drawUsers();
+}
+async function drawUsers() {
+  try { await fetchUsers(); } catch (e) { $('ulist').innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+  const mine = u => (LIVE ? u.id === me.id : u.id === me.name);
+  const may = u => me.role === 'Owner' || u.role === 'staff';
+  $('ulist').innerHTML = `<div class="tablewrap"><table>
+    <thead><tr><th>Name</th><th>Role</th><th>Branches</th><th>Status</th>${LIVE ? '<th class="hm">Last sign-in</th>' : ''}<th class="n">Actions</th></tr></thead><tbody>
+    ${usersCache.map(u => `<tr>
+      <td class="wrap"><div class="who-cell"><div class="mini ${u.active ? '' : 'off'}">${esc((u.name || '?')[0].toUpperCase())}</div>
+        <div>${esc(u.name)}${mine(u) ? ' <span class="muted">(you)</span>' : ''}<span class="sub">${esc(u.email || '')}</span></div></div></td>
+      <td>${ROLE_LABEL[u.role]}</td>
+      <td class="wrap">${u.role === 'owner' ? '<span class="muted">All branches</span>'
+        : (u.branches || []).length ? u.branches.map(id => `<span class="code" title="${esc((branchById(id) || {}).name || '')}">${esc((branchById(id) || {}).code || '?')}</span>`).join(' ')
+        : '<span class="neg">None</span>'}</td>
+      <td><span class="tag ${u.active ? 'Active' : 'Left'}">${u.active ? 'Active' : 'Turned off'}</span></td>
+      ${LIVE ? `<td class="hm">${u.last_sign_in ? showDate(u.last_sign_in.slice(0, 10)) : 'Never'}</td>` : ''}
+      <td><div class="rowact">${!mine(u) && may(u) ? `
+        ${u.role !== 'owner' ? `<button class="sm" onclick="loginBranches('${esc(u.id)}')">Branches</button>` : ''}
+        <button class="sm" onclick="resetLogin('${esc(u.id)}')">Reset password</button>
+        ${u.active ? `<button class="sm danger" onclick="setLoginActive('${esc(u.id)}', false, event)">Turn off</button>`
+                   : `<button class="sm" onclick="setLoginActive('${esc(u.id)}', true, event)">Turn on</button>`}` : ''}</div></td>
+    </tr>`).join('')}
+    </tbody></table></div>`;
+}
+async function changeMyPassword() {
+  const p0 = $('cp0').value, p1 = $('cp1').value, p2 = $('cp2').value, err = $('cperr'), btn = event.target;
+  err.textContent = ''; err.style.color = '';
+  if (!p0) { err.textContent = 'Enter your current password.'; return; }
+  if (p1.length < 8) { err.textContent = 'The new password needs at least 8 characters.'; return; }
+  if (p1 !== p2) { err.textContent = 'The two new passwords don\'t match.'; return; }
+  if (p1 === p0) { err.textContent = 'The new password is the same as the current one.'; return; }
+  if (!LIVE) {
+    if (USERS[me.name].pass !== p0) { err.textContent = 'Your current password is wrong.'; return; }
+    USERS[me.name].pass = p1; saveDemoUsers();
+  } else {
+    btn.disabled = true; btn.textContent = 'Saving...';
+    try {
+      const h = {apikey: LIVE.anon_key, 'Content-Type': 'application/json'};
+      const chk = await fetch(LIVE.supabase_url + '/auth/v1/token?grant_type=password', {method: 'POST', headers: h, body: JSON.stringify({email: me.email, password: p0})});
+      if (!chk.ok) throw new Error('Your current password is wrong.');
+      setAuth(await chk.json());
+      const r = await fetch(LIVE.supabase_url + '/auth/v1/user', {method: 'PUT', headers: Object.assign({Authorization: 'Bearer ' + auth.access_token}, h), body: JSON.stringify({password: p1})});
+      if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.msg || j.message || 'Could not change the password. Try a stronger one.'); }
+    } catch (e) { err.textContent = e.message; return; }
+    finally { btn.disabled = false; btn.textContent = 'Update password'; }
+  }
+  ['cp0', 'cp1', 'cp2'].forEach(k => $(k).value = '');
+  err.style.color = 'var(--ok)'; err.textContent = 'Password updated. Use the new one next time you sign in.';
+}
+async function addLogin() {
+  const name = $('nu_name').value.trim(), email = $('nu_email').value.trim().toLowerCase(), role = $('nu_role').value, pass = $('nu_pass').value, err = $('nuerr'), btn = event.target;
+  err.textContent = ''; err.style.color = '';
+  if (name.length < 2) { err.textContent = 'Enter their full name.'; return; }
+  if (LIVE && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { err.textContent = 'Enter a valid email address.'; return; }
+  if (!LIVE && !/^[a-z0-9._-]{3,}$/.test(email)) { err.textContent = 'Username: at least 3 letters or numbers, no spaces.'; return; }
+  if (pass.length < 8) { err.textContent = 'The password needs at least 8 characters.'; return; }
+  const branch_ids = role === 'owner' ? [] : checked('nu_b');
+  if (role !== 'owner' && !branch_ids.length) { err.textContent = 'Tick at least one branch they work at.'; return; }
+  if (!LIVE) {
+    if (USERS[email]) { err.textContent = 'That username is taken.'; return; }
+    USERS[email] = {pass, role: ROLE_LABEL[role], branches: branch_ids}; saveDemoUsers();
+  } else {
+    btn.disabled = true; btn.textContent = 'Adding...';
+    try { await api('/users', {full_name: name, email, password: pass, role, branch_ids}); }
+    catch (e) { err.textContent = e.message; return; }
+    finally { btn.disabled = false; btn.textContent = 'Add login'; }
+  }
+  $('nu_name').value = ''; $('nu_email').value = ''; $('nu_pass').value = randomPassword();
+  err.style.color = 'var(--ok)';
+  err.textContent = `Login added for ${name}. Share these with them: ${LIVE ? 'email' : 'username'} ${email}, password ${pass}`;
+  drawUsers();
+}
+function resetLogin(id) {
+  const u = usersCache.find(x => x.id === id), pass = randomPassword();
+  closeModal();
+  const m = document.createElement('div');
+  m.className = 'overlay'; m.id = 'modal';
+  m.onclick = e => { if (e.target === m) closeModal(); };
+  m.innerHTML = `<div class="modal" role="dialog" aria-modal="true">
+    <h2>Reset password for ${esc(u.name)}?</h2>
+    <div class="muted">Give them this new password. Their old one stops working.</div>
+    <div class="f"><label>New password</label><div style="display:flex;gap:8px"><input id="rp" value="${pass}" style="font-family:ui-monospace,Menlo,monospace"><button type="button" onclick="$('rp').value=randomPassword()">New</button></div></div>
+    <div class="err" id="rperr"></div>
+    <div class="actions"><button onclick="closeModal()">Cancel</button><button class="primary" onclick="confirmReset('${esc(id)}')">Reset password</button></div></div>`;
+  document.body.appendChild(m);
+  document.addEventListener('keydown', escClose);
+}
+async function confirmReset(id) {
+  const p = $('rp').value, err = $('rperr'), btn = event.target;
+  if (p.length < 8) { err.textContent = 'The password needs at least 8 characters.'; return; }
+  if (!LIVE) { USERS[id].pass = p; saveDemoUsers(); }
+  else {
+    btn.disabled = true; btn.textContent = 'Saving...';
+    try { await api('/users/' + id + '/password', {password: p}); }
+    catch (e) { err.textContent = e.message; btn.disabled = false; btn.textContent = 'Reset password'; return; }
+  }
+  const u = usersCache.find(x => x.id === id);
+  $('modal').querySelector('.modal').innerHTML = `<h2>Password reset</h2>
+    <div class="muted" style="margin-bottom:14px">Share this with ${esc(u.name)}:</div>
+    <div class="hint" style="font-size:15px;color:var(--text)">${esc(u.email || u.id)}<br><b style="font-family:ui-monospace,Menlo,monospace">${esc(p)}</b></div>
+    <div class="actions"><button class="primary" onclick="closeModal()">Done</button></div>`;
+}
+async function setLoginActive(id, on, ev) {
+  if (!LIVE) { USERS[id].off = !on; saveDemoUsers(); drawUsers(); return; }
+  const btn = ev.target; btn.disabled = true;
+  try { await api('/users/' + id + '/active?active=' + on, {}); drawUsers(); }
+  catch (e) { btn.disabled = false; alert(e.message); }
+}
+
+// Branches the signed-in person can link a login to: every active branch for the owner,
+// their own branches for a manager.
+const assignable = () => branchList().filter(b => b.active);
+function branchChecks(prefix, on) {
+  const list = assignable();
+  if (!list.length) return '<div class="muted">No branches yet.</div>';
+  return `<div class="bchecks">${list.map(b => `<label><input type="checkbox" class="${prefix}" value="${b.id}" ${on.includes(b.id) ? 'checked' : ''}>${esc(b.name)} <span class="code">${esc(b.code)}</span></label>`).join('')}</div>`;
+}
+const checked = prefix => [...document.querySelectorAll('input.' + prefix + ':checked')].map(x => Number(x.value));
+function drawBranches() {
+  const list = db.branches || [];
+  const count = b => LIVE ? b.active_students : db.students.filter(s => s.branch === b.id && s.status === 'Active').length;
+  const managers = b => LIVE ? b.managers : Object.entries(USERS).filter(([k, u]) => u.role === 'Manager' && !u.off && (u.branches || [1]).includes(b.id)).map(([k]) => k).join(', ');
+  $('blist').innerHTML = `<div class="tablewrap"><table>
+    <thead><tr><th>Branch</th><th class="hm">Address</th><th>Manager</th><th class="n">Active students</th><th>Status</th><th class="n"></th></tr></thead><tbody>
+    ${list.map(b => `<tr>
+      <td class="wrap"><b style="font-weight:600">${esc(b.name)}</b> <span class="code">${esc(b.code)}</span>${b.phone ? `<span class="sub">${esc(b.phone)}</span>` : ''}</td>
+      <td class="hm wrap"><span class="muted">${esc(b.address || '-')}</span></td>
+      <td class="wrap">${esc(managers(b) || '-')}</td><td class="n">${count(b)}</td>
+      <td><span class="tag ${b.active ? 'Active' : 'Left'}">${b.active ? 'Active' : 'Turned off'}</span></td>
+      <td class="n"><button class="sm" onclick="branchModal(${b.id})">Edit</button></td></tr>`).join('')
+      || '<tr><td colspan="6" class="empty">No branches yet.</td></tr>'}
+    </tbody></table></div>`;
+}
+function openModal(html) {
+  closeModal();
+  const m = document.createElement('div');
+  m.className = 'overlay'; m.id = 'modal';
+  m.onclick = e => { if (e.target === m) closeModal(); };
+  m.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`;
+  document.body.appendChild(m);
+  document.addEventListener('keydown', escClose);
+}
+function branchModal(id) {
+  const b = id ? branchById(id) : null;
+  openModal(`<h2>${b ? 'Edit ' + esc(b.name) : 'Add a branch'}</h2>
+    <div class="muted">${b ? 'The branch code stays the same because receipts carry it.' : 'The code is 2 to 5 letters and starts this branch\'s receipt numbers, for example THR-1001. It can\'t be changed later.'}</div>
+    <div class="f"><label>Branch name</label><input id="bn" value="${esc(b ? b.name : '')}" placeholder="e.g. Velachery"></div>
+    <div class="f"><label>Code</label><input id="bc" value="${esc(b ? b.code : '')}" ${b ? 'disabled' : ''} maxlength="5" placeholder="e.g. VEL" style="text-transform:uppercase"></div>
+    <div class="f"><label>Address</label><textarea id="ba" placeholder="Shown on this branch's receipts">${esc(b ? b.address : '')}</textarea></div>
+    <div class="f"><label>Phone (optional)</label><input id="bp" type="tel" value="${esc(b ? b.phone : '')}"></div>
+    ${b ? `<div class="f"><label>Status</label><select id="bs"><option value="1" ${b.active ? 'selected' : ''}>Active</option><option value="0" ${b.active ? '' : 'selected'}>Turned off (no new students)</option></select></div>` : ''}
+    <div class="err" id="berr"></div>
+    <div class="actions"><button onclick="closeModal()">Cancel</button><button class="primary" onclick="saveBranch(${b ? b.id : 0})">${b ? 'Save' : 'Add branch'}</button></div>`);
+  $('bn').focus();
+}
+async function saveBranch(id) {
+  const name = $('bn').value.trim(), code = $('bc').value.trim().toUpperCase(), address = $('ba').value.trim(), phone = $('bp').value.trim(),
+        active = id ? $('bs').value === '1' : true, err = $('berr'), btn = event.target;
+  if (name.length < 2) { err.textContent = 'Enter the branch name.'; return; }
+  if (!id && !/^[A-Z]{2,5}$/.test(code)) { err.textContent = 'The code needs 2 to 5 letters, for example VEL.'; return; }
+  const list = db.branches || [];
+  if (list.some(b => b.id !== id && b.name.toLowerCase() === name.toLowerCase())) { err.textContent = 'A branch with that name already exists.'; return; }
+  if (!id && list.some(b => b.code === code)) { err.textContent = 'The code ' + code + ' is already used.'; return; }
+  if (id && !active && !list.some(b => b.id !== id && b.active)) { err.textContent = 'Keep at least one branch turned on.'; return; }
+  if (LIVE) {
+    try { await liveSave(btn, err, () => id ? api('/branches/' + id, {name, address, phone, active}, 'PUT') : api('/branches', {name, code, address, phone})); }
+    catch (e) { return; }
+  } else {
+    if (id) Object.assign(branchById(id), {name, address, phone, active});
+    else list.push({id: Math.max(0, ...list.map(b => b.id)) + 1, name, code, address, phone, active: true});
+    db.branches = list; save();
+  }
+  closeModal(); showSettings();
+}
+function loginBranches(id) {
+  const u = usersCache.find(x => x.id === id);
+  const mineOnly = !isOwner(), others = (u.branches || []).filter(b => !assignable().some(a => a.id === b));
+  openModal(`<h2>Branches for ${esc(u.name)}</h2>
+    <div class="muted">${ROLE_LABEL[u.role]} · ${u.role === 'manager' ? 'Tick every branch they manage.' : 'Tick the branch they work at.'}
+      Past branches stay in their history for reports.</div>
+    <div class="f">${branchChecks('lb', u.branches || [])}</div>
+    ${mineOnly && others.length ? `<span class="help">They also work at ${others.map(b => esc((branchById(b) || {}).name || '')).join(', ')}, which you don't manage. That stays as it is.</span>` : ''}
+    <div class="err" id="lberr"></div>
+    <div class="actions"><button onclick="closeModal()">Cancel</button><button class="primary" onclick="saveLoginBranches('${esc(id)}')">Save</button></div>`);
+}
+async function saveLoginBranches(id) {
+  const ids = checked('lb'), err = $('lberr'), btn = event.target, u = usersCache.find(x => x.id === id);
+  const keep = (u.branches || []).filter(b => !assignable().some(a => a.id === b));
+  if (!ids.length && !keep.length) { err.textContent = 'Keep at least one branch. To stop someone signing in, turn their login off.'; return; }
+  if (LIVE) {
+    btn.disabled = true; btn.textContent = 'Saving...';
+    try { await api('/users/' + id + '/branches', {branch_ids: ids}, 'PUT'); }
+    catch (e) { err.textContent = e.message; btn.disabled = false; btn.textContent = 'Save'; return; }
+  } else { USERS[id].branches = [...new Set([...ids, ...keep])].sort(); saveDemoUsers(); }
+  closeModal(); drawUsers(); if (isOwner()) drawBranches();
+}

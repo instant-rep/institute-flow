@@ -1,4 +1,4 @@
 # Not needed on the server.
-schema.sql
+db/
 env.example
 README.md
