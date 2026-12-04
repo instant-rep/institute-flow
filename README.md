@@ -1,4 +1,4 @@
-# Institute fee manager API
+# Seeyam fee manager API
 
 FastAPI backend on Supabase PostgreSQL.
 
