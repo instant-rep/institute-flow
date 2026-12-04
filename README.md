@@ -57,6 +57,7 @@ Copy `access_token` from the reply, click Authorize in /docs, and paste it.
 
 1. Do steps 1 to 3 of "Set up" above (create the project, run `schema.sql`, add your user and give it the `owner` role).
 2. Vercel > your project > Settings > Environment Variables: add `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `DATABASE_URL` (values from `env.example`'s comments). Use the pooler connection string on port 6543.
+   To add staff logins from the app's Settings tab, also add `SUPABASE_SERVICE_ROLE_KEY` (Supabase > Project Settings > API Keys, the secret `service_role` key). It stays on the server and is never sent to the browser.
 3. Vercel > Deployments > Redeploy. The login page now asks for an email, and the demo hint is gone.
 
 Each student is shown with their latest enrollment. Courses typed on the Enroll page that don't exist yet are created when an owner or manager enrolls; staff can only pick existing courses.

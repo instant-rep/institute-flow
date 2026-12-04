@@ -251,11 +251,15 @@ const USERS = {
   manager: {pass: 'manager123', role: 'Manager'},
   staff:   {pass: 'staff123',   role: 'Staff'}
 };
+// Demo mode keeps logins added or changed in Settings in this browser.
+try { Object.assign(USERS, JSON.parse(localStorage.getItem('fee_demo_users') || '{}')); } catch (e) {}
+function saveDemoUsers() { try { localStorage.setItem('fee_demo_users', JSON.stringify(USERS)); } catch (e) {} }
 const ICONS = {
   dashboard: '<svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
   enroll:    '<svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-3.9 3.1-7 7-7s7 3.1 7 7"/><path d="M19 8v6M16 11h6"/></svg>',
   payments:  '<svg class="i" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20"/><path d="M6 15h4"/></svg>',
   students:  '<svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6.5 6.5-6.5s6.5 2.9 6.5 6.5"/><circle cx="17" cy="9" r="2.6"/><path d="M17 14c2.6 0 4.5 2 4.5 4.6"/></svg>',
+  settings:  '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
   reports:   '<svg class="i" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5"/><path d="M9 17v-3M12 17v-5M15 17v-2"/></svg>'
 };
 const BRAND = {name: 'SEEYAM', sub: 'IT Training · Certification · Placement', tagline: 'Student enrollment and fee management'};
@@ -366,6 +370,7 @@ async function login() {
   }
   const k = u.toLowerCase();
   if (!USERS[k] || USERS[k].pass !== p) { $('lerr').textContent = 'Wrong username or password.'; return; }
+  if (USERS[k].off) { $('lerr').textContent = 'This login has been turned off. Ask the owner.'; return; }
   me = {name: k, role: USERS[k].role}; sessionStorage.setItem('fee_user', k);
   tab = canSeeDashboard() ? 'dashboard' : 'enroll';
   render();
@@ -401,7 +406,11 @@ async function api(path, body, method) {
 async function loadData() { db = await api('/bootstrap'); }
 async function startLive() {
   const u = await api('/me');
-  me = {name: u.name, role: u.role[0].toUpperCase() + u.role.slice(1)};
+  me = {id: u.id, name: u.name, role: u.role[0].toUpperCase() + u.role.slice(1)};
+  try {
+    const r = await fetch(LIVE.supabase_url + '/auth/v1/user', {headers: {apikey: LIVE.anon_key, Authorization: 'Bearer ' + auth.access_token}});
+    if (r.ok) me.email = (await r.json()).email;
+  } catch (e) {}
   await loadData();
   tab = canSeeDashboard() ? 'dashboard' : 'students';
   render();
@@ -464,7 +473,7 @@ function render() {
   }
   const tabs = [];
   if (canSeeDashboard()) tabs.push(['dashboard', 'Dashboard']);
-  tabs.push(['students', 'Students'], ['enroll', 'Enroll'], ['payments', 'Payments'], ['reports', 'Reports']);
+  tabs.push(['students', 'Students'], ['enroll', 'Enroll'], ['payments', 'Payments'], ['reports', 'Reports'], ['settings', 'Settings']);
   $('top').innerHTML = `
     <div class="brand">${LOGO(40)}<div><b>${BRAND.name}</b><small>${BRAND.sub}</small></div></div>
     <nav>${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" onclick="go('${k}')">${ICONS[k]}${l}</button>`).join('')}</nav>
@@ -472,6 +481,7 @@ function render() {
       <button onclick="logout()">Sign out</button></div>`;
   if (tab === 'dashboard' && canSeeDashboard()) showDashboard();
   else if (tab === 'students') showStudents();
+  else if (tab === 'settings') showSettings();
   else if (tab === 'enroll') showAdd();
   else if (tab === 'payments') showPayments();
   else showList();
@@ -723,6 +733,154 @@ function reactivate(id) {
 
 // ---------- Students tab ----------
 let sFilter = 'Active';
+// ---------- Settings: my password, staff logins ----------
+const ROLE_LABEL = {owner: 'Owner', manager: 'Manager', staff: 'Staff'};
+const canManageUsers = () => me && (me.role === 'Owner' || me.role === 'Manager');
+function randomPassword() {
+  const c = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789', a = new Uint32Array(10);
+  crypto.getRandomValues(a); return [...a].map(x => c[x % c.length]).join('');
+}
+let usersCache = [];
+async function fetchUsers() {
+  if (LIVE) usersCache = await api('/users');
+  else usersCache = Object.entries(USERS).map(([k, u]) => ({id: k, name: k, email: '', role: u.role.toLowerCase(), active: !u.off}));
+  return usersCache;
+}
+function showSettings() {
+  setHead('Settings', 'Change your password' + (canManageUsers() ? ' and manage who can sign in.' : '.'));
+  const roles = me.role === 'Owner' ? ['staff', 'manager', 'owner'] : ['staff'];
+  $('app').innerHTML = `
+  <div class="two" style="margin-bottom:18px;align-items:start">
+    <div class="card"><h2>My account</h2>
+      <div class="who-cell" style="margin-bottom:18px"><div class="mini" style="width:44px;height:44px;font-size:16px">${esc(me.name[0].toUpperCase())}</div>
+        <div><b style="font-weight:600">${esc(me.name)}</b><span class="sub">${me.role}${me.email ? ' · ' + esc(me.email) : ''}</span></div></div>
+      <div class="sec" style="margin-bottom:14px">Change password</div>
+      <div class="f"><label>Current password</label><input id="cp0" type="password" autocomplete="current-password"></div>
+      <div class="f" style="margin-top:12px"><label>New password</label><input id="cp1" type="password" autocomplete="new-password" placeholder="At least 8 characters"></div>
+      <div class="f" style="margin-top:12px"><label>Confirm new password</label><input id="cp2" type="password" autocomplete="new-password"></div>
+      <div class="err" id="cperr"></div>
+      <div class="actions" style="margin-top:8px"><button class="primary" onclick="changeMyPassword()">Update password</button></div>
+    </div>
+    ${canManageUsers() ? `
+    <div class="card"><h2>Add a login</h2>
+      <p class="muted" style="margin:-6px 0 14px">${me.role === 'Owner' ? 'Staff can enroll students and record payments. Managers can also see the dashboard and deactivate students.' : 'You can add staff logins. Only the owner can add managers.'}</p>
+      <div class="fgrid">
+        <div class="s3"><label>Full name</label><input id="nu_name" placeholder="e.g. Priya S"></div>
+        <div class="s3"><label>${LIVE ? 'Email' : 'Username'}</label><input id="nu_email" ${LIVE ? 'type="email" placeholder="e.g. priya@gmail.com"' : 'placeholder="e.g. priya"'}></div>
+        <div class="s3"><label>Role</label><select id="nu_role">${roles.map(r => `<option value="${r}">${ROLE_LABEL[r]}</option>`).join('')}</select></div>
+        <div class="s3"><label>Temporary password</label><div style="display:flex;gap:8px"><input id="nu_pass" value="${randomPassword()}" style="font-family:ui-monospace,Menlo,monospace"><button type="button" onclick="$('nu_pass').value=randomPassword()" title="New random password">New</button></div></div>
+      </div>
+      <span class="help">Share the ${LIVE ? 'email' : 'username'} and temporary password with them. They can change it here after signing in.</span>
+      <div class="err" id="nuerr"></div>
+      <div class="actions" style="margin-top:8px"><button class="primary" onclick="addLogin()">Add login</button></div>
+    </div>` : ''}
+  </div>
+  ${canManageUsers() ? `<div class="card"><div class="head" style="margin-bottom:12px"><h2 style="margin:0">Who can sign in</h2></div>
+    <div id="ulist"><div class="empty">Loading...</div></div></div>` : ''}`;
+  if (canManageUsers()) drawUsers();
+}
+async function drawUsers() {
+  try { await fetchUsers(); } catch (e) { $('ulist').innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+  const mine = u => (LIVE ? u.id === me.id : u.id === me.name);
+  const may = u => me.role === 'Owner' || u.role === 'staff';
+  $('ulist').innerHTML = `<div class="tablewrap"><table>
+    <thead><tr><th>Name</th><th>Role</th><th>Status</th>${LIVE ? '<th class="hm">Last sign-in</th>' : ''}<th class="n">Actions</th></tr></thead><tbody>
+    ${usersCache.map(u => `<tr>
+      <td class="wrap"><div class="who-cell"><div class="mini ${u.active ? '' : 'off'}">${esc((u.name || '?')[0].toUpperCase())}</div>
+        <div>${esc(u.name)}${mine(u) ? ' <span class="muted">(you)</span>' : ''}<span class="sub">${esc(u.email || '')}</span></div></div></td>
+      <td>${ROLE_LABEL[u.role]}</td>
+      <td><span class="tag ${u.active ? 'Active' : 'Left'}">${u.active ? 'Active' : 'Turned off'}</span></td>
+      ${LIVE ? `<td class="hm">${u.last_sign_in ? showDate(u.last_sign_in.slice(0, 10)) : 'Never'}</td>` : ''}
+      <td><div class="rowact">${!mine(u) && may(u) ? `
+        <button class="sm" onclick="resetLogin('${esc(u.id)}')">Reset password</button>
+        ${u.active ? `<button class="sm danger" onclick="setLoginActive('${esc(u.id)}', false, event)">Turn off</button>`
+                   : `<button class="sm" onclick="setLoginActive('${esc(u.id)}', true, event)">Turn on</button>`}` : ''}</div></td>
+    </tr>`).join('')}
+    </tbody></table></div>`;
+}
+async function changeMyPassword() {
+  const p0 = $('cp0').value, p1 = $('cp1').value, p2 = $('cp2').value, err = $('cperr'), btn = event.target;
+  err.textContent = ''; err.style.color = '';
+  if (!p0) { err.textContent = 'Enter your current password.'; return; }
+  if (p1.length < 8) { err.textContent = 'The new password needs at least 8 characters.'; return; }
+  if (p1 !== p2) { err.textContent = 'The two new passwords don\'t match.'; return; }
+  if (p1 === p0) { err.textContent = 'The new password is the same as the current one.'; return; }
+  if (!LIVE) {
+    if (USERS[me.name].pass !== p0) { err.textContent = 'Your current password is wrong.'; return; }
+    USERS[me.name].pass = p1; saveDemoUsers();
+  } else {
+    btn.disabled = true; btn.textContent = 'Saving...';
+    try {
+      const h = {apikey: LIVE.anon_key, 'Content-Type': 'application/json'};
+      const chk = await fetch(LIVE.supabase_url + '/auth/v1/token?grant_type=password', {method: 'POST', headers: h, body: JSON.stringify({email: me.email, password: p0})});
+      if (!chk.ok) throw new Error('Your current password is wrong.');
+      setAuth(await chk.json());
+      const r = await fetch(LIVE.supabase_url + '/auth/v1/user', {method: 'PUT', headers: Object.assign({Authorization: 'Bearer ' + auth.access_token}, h), body: JSON.stringify({password: p1})});
+      if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.msg || j.message || 'Could not change the password. Try a stronger one.'); }
+    } catch (e) { err.textContent = e.message; return; }
+    finally { btn.disabled = false; btn.textContent = 'Update password'; }
+  }
+  ['cp0', 'cp1', 'cp2'].forEach(k => $(k).value = '');
+  err.style.color = 'var(--ok)'; err.textContent = 'Password updated. Use the new one next time you sign in.';
+}
+async function addLogin() {
+  const name = $('nu_name').value.trim(), email = $('nu_email').value.trim().toLowerCase(), role = $('nu_role').value, pass = $('nu_pass').value, err = $('nuerr'), btn = event.target;
+  err.textContent = ''; err.style.color = '';
+  if (name.length < 2) { err.textContent = 'Enter their full name.'; return; }
+  if (LIVE && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { err.textContent = 'Enter a valid email address.'; return; }
+  if (!LIVE && !/^[a-z0-9._-]{3,}$/.test(email)) { err.textContent = 'Username: at least 3 letters or numbers, no spaces.'; return; }
+  if (pass.length < 8) { err.textContent = 'The password needs at least 8 characters.'; return; }
+  if (!LIVE) {
+    if (USERS[email]) { err.textContent = 'That username is taken.'; return; }
+    USERS[email] = {pass, role: ROLE_LABEL[role]}; saveDemoUsers();
+  } else {
+    btn.disabled = true; btn.textContent = 'Adding...';
+    try { await api('/users', {full_name: name, email, password: pass, role}); }
+    catch (e) { err.textContent = e.message; return; }
+    finally { btn.disabled = false; btn.textContent = 'Add login'; }
+  }
+  $('nu_name').value = ''; $('nu_email').value = ''; $('nu_pass').value = randomPassword();
+  err.style.color = 'var(--ok)';
+  err.textContent = `Login added for ${name}. Share these with them: ${LIVE ? 'email' : 'username'} ${email}, password ${pass}`;
+  drawUsers();
+}
+function resetLogin(id) {
+  const u = usersCache.find(x => x.id === id), pass = randomPassword();
+  closeModal();
+  const m = document.createElement('div');
+  m.className = 'overlay'; m.id = 'modal';
+  m.onclick = e => { if (e.target === m) closeModal(); };
+  m.innerHTML = `<div class="modal" role="dialog" aria-modal="true">
+    <h2>Reset password for ${esc(u.name)}?</h2>
+    <div class="muted">Give them this new password. Their old one stops working.</div>
+    <div class="f"><label>New password</label><div style="display:flex;gap:8px"><input id="rp" value="${pass}" style="font-family:ui-monospace,Menlo,monospace"><button type="button" onclick="$('rp').value=randomPassword()">New</button></div></div>
+    <div class="err" id="rperr"></div>
+    <div class="actions"><button onclick="closeModal()">Cancel</button><button class="primary" onclick="confirmReset('${esc(id)}')">Reset password</button></div></div>`;
+  document.body.appendChild(m);
+  document.addEventListener('keydown', escClose);
+}
+async function confirmReset(id) {
+  const p = $('rp').value, err = $('rperr'), btn = event.target;
+  if (p.length < 8) { err.textContent = 'The password needs at least 8 characters.'; return; }
+  if (!LIVE) { USERS[id].pass = p; saveDemoUsers(); }
+  else {
+    btn.disabled = true; btn.textContent = 'Saving...';
+    try { await api('/users/' + id + '/password', {password: p}); }
+    catch (e) { err.textContent = e.message; btn.disabled = false; btn.textContent = 'Reset password'; return; }
+  }
+  const u = usersCache.find(x => x.id === id);
+  $('modal').querySelector('.modal').innerHTML = `<h2>Password reset</h2>
+    <div class="muted" style="margin-bottom:14px">Share this with ${esc(u.name)}:</div>
+    <div class="hint" style="font-size:15px;color:var(--text)">${esc(u.email || u.id)}<br><b style="font-family:ui-monospace,Menlo,monospace">${esc(p)}</b></div>
+    <div class="actions"><button class="primary" onclick="closeModal()">Done</button></div>`;
+}
+async function setLoginActive(id, on, ev) {
+  if (!LIVE) { USERS[id].off = !on; saveDemoUsers(); drawUsers(); return; }
+  const btn = ev.target; btn.disabled = true;
+  try { await api('/users/' + id + '/active?active=' + on, {}); drawUsers(); }
+  catch (e) { btn.disabled = false; alert(e.message); }
+}
+
 function showStudents() {
   setHead('Students', 'Every student in one place. Open a profile, or deactivate and reactivate from here.');
   $('app').innerHTML = `
