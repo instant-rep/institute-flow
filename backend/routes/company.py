@@ -1,5 +1,6 @@
 """Company name, address and default GSTIN printed on receipts and reports (owner edits them)."""
 import re
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
@@ -14,7 +15,7 @@ GSTIN_RE = re.compile(r"^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$")
 COMPANY_COLS = "name, tagline, address, gstin"
 
 
-def check_gstin(v: str | None, required: bool = False) -> str | None:
+def check_gstin(v: Optional[str], required: bool = False) -> Optional[str]:
     """Upper-cased GSTIN, or None when empty and allowed. Raises a clear message when the format is wrong."""
     v = re.sub(r"\s", "", v or "").upper()
     if not v:

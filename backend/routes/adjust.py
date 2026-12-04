@@ -81,7 +81,7 @@ def trim_schedule(conn, enrollment_id: int, cut: Decimal, paid: Decimal):
         start = cum
         cum += t["amount"]
         unpaid.append(max(Decimal("0"), min(t["amount"], cum - max(paid, start))))
-    for t, open_part in zip(reversed(terms), reversed(unpaid), strict=True):
+    for t, open_part in zip(reversed(terms), reversed(unpaid)):
         if cut <= 0:
             break
         take = min(cut, open_part)
