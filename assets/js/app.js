@@ -97,6 +97,8 @@ async function init() {
     if (c && c.live) LIVE = c;
   } catch (e) { /* opened as a file or no backend: demo mode */ }
   if (!LIVE) { if (!db) seed(); upgradeDemo(); render(); return; }
+  // The server is set up but its code failed to load: show why on the login page.
+  if (LIVE.server_error) { me = null; db = {students: [], courses: []}; render(); $('lerr').textContent = 'The server could not start: ' + LIVE.server_error; return; }
   me = null; db = {students: [], courses: []};
   auth = JSON.parse(sessionStorage.getItem('fee_auth') || 'null');
   if (!auth) { render(); return; }

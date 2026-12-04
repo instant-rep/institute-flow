@@ -6,10 +6,12 @@ Supabase values are added in Vercel > Settings > Environment Variables, it answe
 """
 import os
 import sys
+import traceback
 
 from fastapi import FastAPI
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
 
 REQUIRED = ("SUPABASE_URL", "SUPABASE_ANON_KEY", "DATABASE_URL")
 LIVE = all(os.getenv(k) for k in REQUIRED)
@@ -27,10 +29,20 @@ def config():
         "supabase_url": os.environ["SUPABASE_URL"].rstrip("/"),
         "anon_key": os.environ["SUPABASE_ANON_KEY"],
         "email": bool(os.getenv("SMTP_USER") and os.getenv("SMTP_PASSWORD")),
+        **({"server_error": SERVER_ERROR} if SERVER_ERROR else {}),
     }
 
 
+# If the server code can't load, say why here instead of failing every request with a bare
+# "Internal Server Error". Only the error type, file and line are shown, never settings.
+SERVER_ERROR = None
+SAFE = (ImportError, SyntaxError, NameError, TypeError, AttributeError)
 if LIVE:
-    from main import app as backend
+    try:
+        from main import app as backend
 
-    app.mount("/api", backend)
+        app.mount("/api", backend)
+    except Exception as e:  # noqa: BLE001
+        where = traceback.extract_tb(e.__traceback__)[-1]
+        SERVER_ERROR = (f"{type(e).__name__}{': ' + str(e)[:200] if isinstance(e, SAFE) else ''}"
+                        f" ({os.path.relpath(where.filename, ROOT)}, line {where.lineno})")
