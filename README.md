@@ -48,6 +48,7 @@ Copy `access_token` from the reply, click Authorize in /docs, and paste it.
 | GET | /dashboard | owner, manager (`?branch=` for one branch) |
 | GET | /branches | all (owner: every branch; others: their own) |
 | POST, PUT | /branches, /branches/{id} | owner |
+| GET | /students/lookup?q= | all (find a student of any branch by ID or full phone, to take a payment) |
 | PUT | /users/{id}/branches | owner; manager for staff at their branches |
 
 Managers and staff only see students of the branches they are linked to (`user_branches`).
@@ -59,6 +60,7 @@ Run each file in `migrations/` once, in order, in Supabase > SQL Editor, **befor
 the pull request that needs it. Each one is safe to run on live data.
 
 - `001_branches.sql`: branches, branch codes, and which logins work at which branch.
+- `002_payment_branch.sql`: branch where each payment was made, and a receipt counter per branch (THR-1001...).
 
 ## Hosting on Vercel
 

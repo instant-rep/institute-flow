@@ -342,6 +342,26 @@ class PaymentIn(BaseModel):
     amount: Decimal = Field(gt=0)
     mode: Literal["UPI", "Cash", "Card", "Bank transfer"]
     paid_date: date = Field(default_factory=date.today)
+    # Branch where the money is paid. Can be left out when the login works at one branch.
+    paid_at_branch_id: Optional[int] = None
+
+
+def pay_branch(conn, user: User, wanted: Optional[int], student_branch: int) -> int:
+    """The branch taking the payment: the one chosen, else the login's only branch,
+    else the student's own branch if this login works there."""
+    usable = [r["id"] for r in conn.execute(
+        "select b.id from branches b where b.active and " + in_scope("b.id") + " order by b.id", user.scope()
+    ).fetchall()]
+    if wanted is not None:
+        if wanted not in usable:
+            raise HTTPException(403, "You can't take payments for that branch.")
+        return wanted
+    if len(usable) == 1:
+        return usable[0]
+    if student_branch in usable:
+        return student_branch
+    raise HTTPException(422, "Choose the branch where this payment is made." if usable else
+                        "Your login isn't linked to a branch yet. Ask the owner.")
 
 
 @app.post("/payments", status_code=201)
@@ -357,8 +377,10 @@ def add_payment(body: PaymentIn, user: User = Depends(require(*ALL_ROLES))):
                where e.id = %s for update of e""",
             (body.enrollment_id,),
         ).fetchone()
-        if not e or not user.sees(e["branch_id"]):
+        if not e:
             raise HTTPException(404, "Enrollment not found.")
+        # Any branch can take a payment for any student; revenue stays with the student's branch.
+        at = pay_branch(conn, user, body.paid_at_branch_id, e["branch_id"])
         if e["status"] != "Active" or e["student_status"] != "Active":
             raise HTTPException(409, "This student isn't active. Reactivate them to record payments.")
         paid = conn.execute(
@@ -368,10 +390,16 @@ def add_payment(body: PaymentIn, user: User = Depends(require(*ALL_ROLES))):
         balance = e["total_fee"] - paid
         if amount > balance:
             raise HTTPException(422, f"Amount is more than the balance of {balance}.")
+        # Next number in this branch's receipt book. The row lock keeps it gap-free
+        # when two counters save at the same moment.
+        n = conn.execute(
+            """update branches set next_receipt = next_receipt + 1 where id = %s
+               returning code, next_receipt - 1 as n""", (at,)
+        ).fetchone()
         row = conn.execute(
-            """insert into payments (enrollment_id, amount, paid_date, mode, received_by)
-               values (%s, %s, %s, %s, %s::uuid) returning id, receipt_no""",
-            (body.enrollment_id, amount, body.paid_date, body.mode, user.id),
+            """insert into payments (enrollment_id, amount, paid_date, mode, received_by, paid_at_branch_id, receipt_no)
+               values (%s, %s, %s, %s, %s::uuid, %s, %s) returning id, receipt_no""",
+            (body.enrollment_id, amount, body.paid_date, body.mode, user.id, at, f"{n['code']}-{n['n']}"),
         ).fetchone()
     return {"payment_id": row["id"], "receipt_no": row["receipt_no"], "balance_after": balance - amount}
 
@@ -403,13 +431,15 @@ def email_receipt(body: ReceiptEmailIn, user: User = Depends(require(*ALL_ROLES)
         raise HTTPException(422, "The receipt file is damaged. Try again.")
     with pool.connection() as conn:
         p = conn.execute(
-            """select p.receipt_no, p.amount, p.paid_date, s.name, c.name as course, s.branch_id
+            """select p.receipt_no, p.amount, p.paid_date, s.name, c.name as course, s.branch_id,
+                      pb.id as at, pb.name as at_name, coalesce(pb.address, '') as at_address
                from payments p join enrollments e on e.id = p.enrollment_id
                join students s on s.id = e.student_id join courses c on c.id = e.course_id
+               join branches pb on pb.id = coalesce(p.paid_at_branch_id, s.branch_id)
                where p.receipt_no = %s""",
             (body.receipt_no,),
         ).fetchone()
-    if not p or not user.sees(p["branch_id"]):
+    if not p or not (user.sees(p["branch_id"]) or user.sees(p["at"])):
         raise HTTPException(404, "Receipt not found.")
 
     msg = EmailMessage()
@@ -421,7 +451,7 @@ def email_receipt(body: ReceiptEmailIn, user: User = Depends(require(*ALL_ROLES)
         f"Thank you for your payment of Rs. {p['amount']:,} on {p['paid_date']:%d %b %Y} "
         f"towards {p['course']}.\n"
         f"Your receipt {p['receipt_no']} is attached.\n\n"
-        "Regards,\nSEEYAM\nFirst floor, Neela Arcade, No. 7, 200 Feet Radial Rd, Thoraipakkam, Chennai 600097\n"
+        f"Regards,\nSEEYAM, {p['at_name']} branch\n{p['at_address']}\n"
     )
     msg.add_attachment(pdf, maintype="application", subtype="pdf",
                        filename=f"Seeyam-receipt-{p['receipt_no']}.pdf")
@@ -510,8 +540,11 @@ def student_report(student_id: int, user: User = Depends(current_user)):
                 (e["enrollment_id"],),
             ).fetchall()
             e["payments"] = conn.execute(
-                """select p.receipt_no, p.paid_date, p.mode, p.amount, r.full_name as received_by
+                """select p.receipt_no, p.paid_date, p.mode, p.amount, r.full_name as received_by,
+                          pb.name as paid_at
                    from payments p left join profiles r on r.id = p.received_by
+                   join enrollments e on e.id = p.enrollment_id join students st on st.id = e.student_id
+                   join branches pb on pb.id = coalesce(p.paid_at_branch_id, st.branch_id)
                    where p.enrollment_id = %s order by p.paid_date, p.id""",
                 (e["enrollment_id"],),
             ).fetchall()
@@ -541,56 +574,86 @@ def export_csv(
     )
 
 
-@app.get("/bootstrap")
-def bootstrap(user: User = Depends(current_user)):
-    """Everything the screen needs in one call: courses, and each student with their
-    latest enrollment, its installment schedule and payment history."""
-    sc = user.scope()
-    with pool.connection() as conn:
-        courses = conn.execute(
-            "select id, name, default_fee from courses where active order by name"
-        ).fetchall()
-        branches = list_branches_for(conn, user)
-        students = conn.execute(
-            """select s.id as sid, 'STU-' || lpad(s.id::text, 4, '0') as id,
-                      s.name, coalesce(s.phone, '') as phone, coalesce(s.email, '') as email,
-                      s.joined_on as joined, s.status, s.left_on as "leftDate",
-                      s.left_reason as "leftReason", d.full_name as "deactivatedBy",
-                      e.id as eid, c.name as course, e.total_fee as total, e.start_date,
-                      s.branch_id as branch
-               from students s
-               join lateral (select * from enrollments e where e.student_id = s.id
-                             order by e.id desc limit 1) e on true
-               join courses c on c.id = e.course_id
-               left join profiles d on d.id = s.deactivated_by
-               where (%(all_br)s or s.branch_id = any(%(br)s::bigint[]))
-               order by s.id""", sc
-        ).fetchall()
-        schedule = conn.execute(
-            """select fs.enrollment_id, fs.term_no as term, fs.due_date as due, fs.amount
-               from fee_schedule fs join enrollments e on e.id = fs.enrollment_id
-               join students s on s.id = e.student_id
-               where (%(all_br)s or s.branch_id = any(%(br)s::bigint[]))
-               order by fs.enrollment_id, fs.term_no""", sc
-        ).fetchall()
-        payments = conn.execute(
-            """select p.enrollment_id, p.paid_date as date, p.receipt_no as receipt, p.mode,
-                      p.amount, coalesce(r.full_name, '') as by
-               from payments p left join profiles r on r.id = p.received_by
-               join enrollments e on e.id = p.enrollment_id join students s on s.id = e.student_id
-               where (%(all_br)s or s.branch_id = any(%(br)s::bigint[]))
-               order by p.enrollment_id, p.paid_date, p.id""", sc
-        ).fetchall()
+STUDENT_WHERE = "(%(all_br)s or s.branch_id = any(%(br)s::bigint[]))"
+
+
+def load_students(conn, where: str, params: dict) -> list[dict]:
+    """Students in the shape the screen uses: latest enrollment, its installment
+    schedule and payment history. where filters the students table (alias s)."""
+    students = conn.execute(
+        f"""select s.id as sid, 'STU-' || lpad(s.id::text, 4, '0') as id,
+                  s.name, coalesce(s.phone, '') as phone, coalesce(s.email, '') as email,
+                  s.joined_on as joined, s.status, s.left_on as "leftDate",
+                  s.left_reason as "leftReason", d.full_name as "deactivatedBy",
+                  e.id as eid, c.name as course, e.total_fee as total, e.start_date,
+                  s.branch_id as branch, sb.name as "branchName", sb.code as "branchCode"
+           from students s
+           join lateral (select * from enrollments e where e.student_id = s.id
+                         order by e.id desc limit 1) e on true
+           join courses c on c.id = e.course_id
+           join branches sb on sb.id = s.branch_id
+           left join profiles d on d.id = s.deactivated_by
+           where {where}
+           order by s.id""", params
+    ).fetchall()
+    eids = [x["eid"] for x in students]
+    schedule = conn.execute(
+        """select enrollment_id, term_no as term, due_date as due, amount
+           from fee_schedule where enrollment_id = any(%s::bigint[])
+           order by enrollment_id, term_no""", (eids,)
+    ).fetchall()
+    # "at" is the branch where it was paid (old rows: the student's branch).
+    payments = conn.execute(
+        """select p.enrollment_id, p.paid_date as date, p.receipt_no as receipt, p.mode,
+                  p.amount, coalesce(r.full_name, '') as by,
+                  pb.id as at, pb.code as at_code, pb.name as at_name, coalesce(pb.address, '') as at_address
+           from payments p left join profiles r on r.id = p.received_by
+           join enrollments e on e.id = p.enrollment_id join students s on s.id = e.student_id
+           join branches pb on pb.id = coalesce(p.paid_at_branch_id, s.branch_id)
+           where p.enrollment_id = any(%s::bigint[])
+           order by p.enrollment_id, p.paid_date, p.id""", (eids,)
+    ).fetchall()
     by_e_sched, by_e_pay = {}, {}
     for t in schedule:
         by_e_sched.setdefault(t.pop("enrollment_id"), []).append(t)
     for p in payments:
         by_e_pay.setdefault(p.pop("enrollment_id"), []).append(p)
-    for s in students:
-        s["schedule"] = by_e_sched.get(s["eid"], [])
-        s["payments"] = by_e_pay.get(s["eid"], [])
+    for x in students:
+        x["schedule"] = by_e_sched.get(x["eid"], [])
+        x["payments"] = by_e_pay.get(x["eid"], [])
+    return students
+
+
+@app.get("/bootstrap")
+def bootstrap(user: User = Depends(current_user)):
+    """Everything the screen needs in one call: courses, branches, and each student with
+    their latest enrollment, its installment schedule and payment history."""
+    with pool.connection() as conn:
+        courses = conn.execute(
+            "select id, name, default_fee from courses where active order by name"
+        ).fetchall()
+        branches = list_branches_for(conn, user)
+        students = load_students(conn, STUDENT_WHERE, user.scope())
     return {"courses": courses, "branches": branches, "students": students,
             "my_branches": user.branches}
+
+
+@app.get("/students/lookup")
+def lookup_student(q: str, user: User = Depends(require(*ALL_ROLES))):
+    """Find a student of any branch by student ID (STU-0012 or 12) or full phone number,
+    so a payment can be taken at whichever branch they walk into."""
+    q = q.strip()
+    m = re.fullmatch(r"(?i)(?:stu-?)?0*(\d{1,7})", q)
+    digits = re.sub(r"\D", "", q)
+    if m and len(digits) < 8:
+        where, params = "s.id = %(id)s", {"id": int(m.group(1))}
+    elif len(digits) >= 8:
+        where, params = "right(regexp_replace(coalesce(s.phone, ''), '\\D', '', 'g'), 10) = right(%(ph)s, 10)", {"ph": digits}
+    else:
+        raise HTTPException(422, "Enter the student ID (like STU-0012) or their full phone number.")
+    with pool.connection() as conn:
+        found = load_students(conn, where, params)
+    return found[:5]
 
 
 # ---------- deactivate and reactivate ----------

@@ -18,6 +18,7 @@ create table branches (
   address    text,
   phone      text,
   active     boolean not null default true,
+  next_receipt int not null default 1001,  -- this branch's next receipt number
   created_at timestamptz not null default now()
 );
 
@@ -86,8 +87,9 @@ create table payments (
   amount        numeric(12,2) not null check (amount > 0),
   paid_date     date not null,
   mode          text not null check (mode in ('UPI', 'Cash', 'Card', 'Bank transfer')),
-  receipt_no    text not null unique default ('R-' || nextval('receipt_seq')::text),
+  receipt_no    text not null unique default ('R-' || nextval('receipt_seq')::text),  -- the app sets CODE-1001
   received_by   uuid references profiles(id),
+  paid_at_branch_id bigint references branches(id),  -- branch where it was paid
   created_at    timestamptz not null default now()
 );
 
@@ -95,6 +97,7 @@ create index on enrollments (student_id);
 create index on fee_schedule (enrollment_id);
 create index on payments (enrollment_id);
 create index on payments (paid_date);
+create index payments_paid_at_idx on payments (paid_at_branch_id);
 create index on students (status);
 create index students_branch_idx on students (branch_id);
 

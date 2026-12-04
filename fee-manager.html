@@ -357,8 +357,25 @@ function branchList() {
   return LIVE || isOwner() ? all : all.filter(b => ((me && me.branches) || []).includes(b.id));
 }
 const branchById = id => ((db && db.branches) || []).find(b => b.id === Number(id)) || null;
-const bName = s => (branchById(s.branch) || {}).name || '';
-const bCode = s => (branchById(s.branch) || {}).code || '';
+const bName = s => (branchById(s.branch) || {}).name || s.branchName || '';
+const bCode = s => (branchById(s.branch) || {}).code || s.branchCode || '';
+// Where a payment was made (older demo payments: the student's own branch).
+// A student of a branch this login doesn't work at, opened to take a payment.
+const isGuest = s => !branchList().some(b => b.id === s.branch);
+const payAt = (s, p) => p.at || s.branch;
+const atName = (s, p) => p.at_name || (branchById(payAt(s, p)) || {}).name || '';
+const atCode = (s, p) => p.at_code || (branchById(payAt(s, p)) || {}).code || '';
+const atAddress = (s, p) => p.at_address || (branchById(payAt(s, p)) || {}).address || COMPANY.address;
+// Branches that can take a payment: active ones this login works at.
+const payBranches = () => branchList().filter(b => b.active);
+function payAtField(s) {
+  const list = payBranches();
+  if (list.length <= 1) return '';
+  const pick = list.some(b => String(b.id) === String(curBranch)) ? Number(curBranch)
+             : list.some(b => b.id === s.branch) ? s.branch : list[0].id;
+  return `<div><label>Received at</label><select id="pat">${list.map(b => `<option value="${b.id}" ${b.id === pick ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></div>`;
+}
+const payAtValue = () => $('pat') ? Number($('pat').value) : (payBranches()[0] || {}).id;
 const multiBranch = () => branchList().length > 1;
 let curBranch = sessionStorage.getItem('fee_branch') || '';
 function setBranch(v) { curBranch = v; sessionStorage.setItem('fee_branch', v); render(); }
@@ -392,24 +409,26 @@ function newStudent(name, phone, course, total, terms, interval, joined, branch)
           status: 'Active', leftDate: null, leftReason: null, deactivatedBy: null,
           schedule: makeSchedule(total, terms, interval, joined), payments: []};
 }
-function pay(s, amount, mode, date, by) {
-  s.payments.push({date, receipt: 'R-' + db.nextReceipt++, mode, amount, by: by || 'seed'});
+function pay(s, amount, mode, date, by, at) {
+  const b = branchById(at || s.branch);
+  if (!b) { s.payments.push({date, receipt: 'R-' + db.nextReceipt++, mode, amount, by: by || 'seed'}); return; }
+  b.next = b.next || 1001;
+  s.payments.push({date, receipt: b.code + '-' + b.next++, mode, amount, by: by || 'seed', at: b.id});
 }
 function seed() {
   db = {nextId: 1, nextReceipt: 1001, students: [], branches: DEFAULT_BRANCHES()};
   const t = today();
   const a = newStudent('Ravi Kumar', '98765 43210', 'Full Stack Development', 60000, 4, 2, addMonths(t, -5));
   pay(a, 15000, 'UPI', a.joined); pay(a, 15000, 'Cash', addMonths(a.joined, 2));
-  const b = newStudent('Anitha S', '98411 22334', 'Data Analytics', 45000, 3, 1, addMonths(t, -3));
+  const b = newStudent('Anitha S', '98411 22334', 'Data Analytics', 45000, 3, 1, addMonths(t, -3), 2);
   pay(b, 15000, 'UPI', b.joined); pay(b, 15000, 'UPI', addMonths(b.joined, 1)); pay(b, 15000, 'Card', addMonths(b.joined, 2));
   const c = newStudent('Suresh M', '97890 55667', 'Full Stack Development', 60000, 4, 3, addMonths(t, -7));
   pay(c, 15000, 'Cash', c.joined);
   const d = newStudent('Meena R', '99620 11880', 'Digital Marketing', 30000, 2, 2, addMonths(t, -6));
   pay(d, 15000, 'UPI', d.joined);
   d.status = 'Left'; d.leftDate = addMonths(t, -3); d.leftReason = 'Shifted to another city'; d.deactivatedBy = 'manager';
-  const e = newStudent('Karthik V', '90030 77412', 'Data Analytics', 45000, 3, 1, addDays(t, -10));
+  const e = newStudent('Karthik V', '90030 77412', 'Data Analytics', 45000, 3, 1, addDays(t, -10), 2);
   pay(e, 15000, 'UPI', e.joined);
-  b.branch = 2; e.branch = 2;
   db.students.push(a, b, c, d, e);
   save();
 }
@@ -504,7 +523,15 @@ async function api(path, body, method) {
   }
   return data;
 }
-async function loadData() { db = await api('/bootstrap'); }
+// Students of other branches looked up to take a payment ("guests") are kept across reloads.
+let guestIds = [];
+async function loadData() {
+  db = await api('/bootstrap');
+  for (const sid of guestIds) {
+    if (db.students.some(x => x.sid === sid)) continue;
+    try { (await api('/students/lookup?q=' + sid)).forEach(x => { x.guest = true; db.students.push(x); }); } catch (e) {}
+  }
+}
 async function startLive() {
   const u = await api('/me');
   me = {id: u.id, name: u.name, role: u.role[0].toUpperCase() + u.role.slice(1), branches: u.branches || []};
@@ -737,7 +764,7 @@ function showDetail(id) {
       <div class="noprint" style="display:flex;gap:8px;flex-wrap:wrap">
         <button onclick="go(tab)">Back</button>
         <button id="pdfbtn" onclick="exportStudentPdf('${s.id}')">Download PDF</button>
-        ${canDeactivate() ? (left ? `<button onclick="reactivate('${s.id}')">Reactivate</button>`
+        ${canDeactivate() && !isGuest(s) ? (left ? `<button onclick="reactivate('${s.id}')">Reactivate</button>`
                                   : `<button class="danger" onclick="deactivate('${s.id}')">Deactivate</button>`) : ''}
       </div>
     </div>
@@ -755,18 +782,20 @@ function showDetail(id) {
         <td><span class="tag ${t.status}">${t.status}</span></td></tr>`).join('')}
       </tbody></table></div></div>
     <div class="card"><h2>Payment history</h2><div class="tablewrap"><table>
-      <thead><tr><th>Date</th><th>Receipt</th><th class="hm">Mode</th><th class="n">Amount</th><th class="noprint"></th></tr></thead><tbody>
-      ${s.payments.map(p => `<tr><td>${showDate(p.date)}</td><td>${p.receipt}</td><td class="hm">${p.mode}</td><td class="n">${fmt(p.amount)}</td>
+      <thead><tr><th>Date</th><th>Receipt</th><th class="hm">Mode</th>${multiBranch() || isGuest(s) ? '<th class="hm">Paid at</th>' : ''}<th class="n">Amount</th><th class="noprint"></th></tr></thead><tbody>
+      ${s.payments.map(p => `<tr><td>${showDate(p.date)}</td><td>${p.receipt}</td><td class="hm">${p.mode}</td>${multiBranch() || isGuest(s) ? `<td class="hm">${esc(atName(s, p))}</td>` : ''}<td class="n">${fmt(p.amount)}</td>
         <td class="n noprint"><button class="sm" onclick="receiptModal('${s.id}','${p.receipt}')">Receipt</button></td></tr>`).join('')
-        || '<tr><td colspan="5" class="empty">No payments yet.</td></tr>'}
+        || '<tr><td colspan="6" class="empty">No payments yet.</td></tr>'}
       </tbody></table></div></div>
   </div>
   ${left || bal <= 0 ? '' : `
   <div class="card noprint"><h2>Record payment</h2>
+    ${isGuest(s) ? `<div class="hint" style="margin:-4px 0 14px">${esc(s.name)} studies at <b>${esc(bName(s))}</b>. You can take their payment here; it counts towards ${esc(bName(s))}'s revenue and your branch's receipt book.</div>` : ''}
     <div class="bar">
       <div><label>Amount (₹)</label><input id="amt" type="number" min="1" value="${r2(nd ? nd.remaining : bal)}"></div>
       <div><label>Mode</label><select id="mode"><option>UPI</option><option>Cash</option><option>Card</option><option>Bank transfer</option></select></div>
       <div><label>Payment date</label><input id="pdate" type="date" value="${today()}"></div>
+      ${payAtField(s)}
       <button class="primary" onclick="addPayment('${s.id}')">Save payment</button>
     </div><div class="err" id="err"></div></div>`}`;
 }
@@ -776,11 +805,11 @@ function addPayment(id) {
   if (amt > balanceOf(s)) { $('err').textContent = 'Amount is more than the balance of ' + fmt(balanceOf(s)) + '.'; return; }
   if (!date) { $('err').textContent = 'Choose a payment date.'; return; }
   if (LIVE) {
-    liveSave(event.target, $('err'), () => api('/payments', {enrollment_id: s.eid, amount: amt, mode: $('mode').value, paid_date: date}))
+    liveSave(event.target, $('err'), () => api('/payments', {enrollment_id: s.eid, amount: amt, mode: $('mode').value, paid_date: date, paid_at_branch_id: payAtValue()}))
       .then(r => { showDetail(id); receiptModal(id, r.receipt_no, true); }, () => {});
     return;
   }
-  pay(s, amt, $('mode').value, date, me.name); save(); showDetail(id);
+  pay(s, amt, $('mode').value, date, me.name, payAtValue()); save(); showDetail(id);
   receiptModal(id, s.payments[s.payments.length - 1].receipt, true);
 }
 // Deactivate asks for a reason in an in-page form, so it works from the Students tab and the profile page.
@@ -1160,8 +1189,33 @@ function showPayments(sel) {
       </select></div>
     <div id="pbox"></div>`
   : '<div class="empty">No active students with a balance.</div>'}
-  </div>`;
+  </div>
+  ${isOwner() ? '' : `<div class="card noprint"><h2>Student from another branch?</h2>
+    <p class="muted" style="margin:-6px 0 14px">Find them by student ID or full phone number to take their payment here.</p>
+    <div class="bar"><div><label>Student ID or phone</label><input id="fq" placeholder="e.g. STU-0012 or 98765 43210" onkeydown="if(event.key==='Enter')findOther()"></div>
+      <button onclick="findOther()">Find</button></div>
+    <div class="err" id="ferr"></div><div id="fres"></div></div>`}`;
   if (list.length) drawPayBox(sel);
+}
+async function findOther() {
+  const q = $('fq').value.trim(), err = $('ferr'); err.textContent = ''; $('fres').innerHTML = '';
+  const digits = q.replace(/\D/g, '');
+  if (!digits) { err.textContent = 'Enter the student ID (like STU-0012) or their full phone number.'; return; }
+  let found;
+  if (LIVE) {
+    try { found = await api('/students/lookup?q=' + encodeURIComponent(q)); } catch (e) { err.textContent = e.message; return; }
+    found.forEach(x => {
+      if (!db.students.some(y => y.sid === x.sid)) { x.guest = true; db.students.push(x); if (!guestIds.includes(x.sid)) guestIds.push(x.sid); }
+    });
+    found = found.map(x => db.students.find(y => y.sid === x.sid));
+  } else {
+    found = db.students.filter(s => digits.length >= 8 ? s.phone.replace(/\D/g, '').endsWith(digits.slice(-10)) : Number(s.id.slice(4)) === Number(digits));
+  }
+  if (!found.length) { err.textContent = 'No student found with that ID or phone number.'; return; }
+  $('fres').innerHTML = `<div class="tablewrap" style="margin-top:12px"><table><tbody>${found.map(s => `
+    <tr class="click" onclick="showDetail('${s.id}')"><td class="wrap">${esc(s.name)}<span class="sub">${s.id} · ${esc(bName(s))} branch · ${esc(s.course)}</span></td>
+      <td class="n ${balanceOf(s) > 0 ? 'neg' : 'pos'}">${fmt(balanceOf(s))}</td>
+      <td class="n"><button class="sm primary" onclick="event.stopPropagation();showDetail('${s.id}')">Open</button></td></tr>`).join('')}</tbody></table></div>`;
 }
 function drawPayBox(id) {
   const s = db.students.find(x => x.id === id), rows = termRows(s), nd = nextDue(s);
@@ -1181,6 +1235,7 @@ function drawPayBox(id) {
     <div><label>Amount (₹)</label><input id="amt" type="number" min="1" value="${r2(nd ? nd.remaining : balanceOf(s))}"></div>
     <div><label>Mode</label><select id="mode"><option>UPI</option><option>Cash</option><option>Card</option><option>Bank transfer</option></select></div>
     <div><label>Payment date</label><input id="pdate" type="date" value="${today()}"></div>
+    ${payAtField(s)}
     <button class="primary" onclick="savePayment('${s.id}')">Save payment</button>
   </div>
   <div class="err" id="err"></div>`;
@@ -1191,13 +1246,13 @@ function savePayment(id) {
   if (amt > balanceOf(s)) { $('err').textContent = 'Amount is more than the balance of ' + fmt(balanceOf(s)) + '.'; return; }
   if (!date) { $('err').textContent = 'Choose a payment date.'; return; }
   if (LIVE) {
-    liveSave(event.target, $('err'), () => api('/payments', {enrollment_id: s.eid, amount: amt, mode: $('mode').value, paid_date: date}))
+    liveSave(event.target, $('err'), () => api('/payments', {enrollment_id: s.eid, amount: amt, mode: $('mode').value, paid_date: date, paid_at_branch_id: payAtValue()}))
       .then(r => { const n = db.students.find(x => x.id === id);
         lastMsg = 'Payment of ' + fmt(amt) + ' saved for ' + s.name + '. Receipt ' + r.receipt_no + '. Balance now ' + fmt(balanceOf(n)) + '.';
         showPayments(id); receiptModal(id, r.receipt_no, true); }, () => {});
     return;
   }
-  pay(s, amt, $('mode').value, date, me.name); save();
+  pay(s, amt, $('mode').value, date, me.name, payAtValue()); save();
   const rno = s.payments[s.payments.length - 1].receipt;
   lastMsg = 'Payment of ' + fmt(amt) + ' saved for ' + s.name + '. Receipt ' + rno + '. Balance now ' + fmt(balanceOf(s)) + '.';
   showPayments(id); receiptModal(id, rno, true);
@@ -1307,14 +1362,14 @@ function loadPdfLib() {
 const rs = n => 'Rs. ' + Number(n).toLocaleString('en-IN');
 const BRAND_ORANGE = [245, 99, 0], INK = [15, 27, 45], MUTED = [102, 114, 139];
 
-function pdfHeader(doc, title, sub) {
+function pdfHeader(doc, title, sub, address) {
   const W = doc.internal.pageSize.getWidth(), M = 14;
   doc.addImage(LION, 'PNG', M, 12, 20, 20);
   doc.setFont('helvetica', 'bold'); doc.setFontSize(17); doc.setTextColor(...BRAND_ORANGE);
   doc.text(COMPANY.name, M + 25, 18.5);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...MUTED);
   doc.text(COMPANY.tagline, M + 25, 23);
-  const addr = doc.splitTextToSize(COMPANY.address, 100);
+  const addr = doc.splitTextToSize(address || COMPANY.address, 100);
   doc.setTextColor(...INK); doc.text(addr, M + 25, 27.5);
   const y = 27.5 + addr.length * 3.6;
   doc.setFont('helvetica', 'bold'); doc.text('GSTIN: ' + COMPANY.gst, M + 25, y);
@@ -1412,8 +1467,8 @@ function exportStudentPdf(id) {
     y = doc.lastAutoTable.finalY + 9;
     doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.setTextColor(...INK); doc.text('Payment history', 14, y);
     doc.autoTable({...tableStyle, startY: y + 3,
-      head: [['Date', 'Receipt', 'Mode', 'Received by', 'Amount']],
-      body: s.payments.length ? s.payments.map(p => [showDate(p.date), p.receipt, p.mode, !p.by || p.by === 'seed' ? '-' : p.by, rs(p.amount)])
+      head: [['Date', 'Receipt', 'Mode', 'Received by / at', 'Amount']],
+      body: s.payments.length ? s.payments.map(p => [showDate(p.date), p.receipt, p.mode, (!p.by || p.by === 'seed' ? '-' : p.by) + (atName(s, p) ? '\n' + atName(s, p) : ''), rs(p.amount)])
                               : [[{content: 'No payments yet.', colSpan: 5, styles: {halign: 'center', textColor: MUTED}}]],
       foot: s.payments.length ? [['', '', '', 'Total paid', rs(paidOf(s))]] : undefined,
       columnStyles: {4: {halign: 'right'}},
@@ -1448,19 +1503,20 @@ function receiptData(id, receipt) {
 }
 function buildReceipt(doc, id, receipt) {
   const {s, p, paidTill, balAfter} = receiptData(id, receipt), W = doc.internal.pageSize.getWidth(), M = 14;
-  let y = pdfHeader(doc, 'Payment receipt', 'Receipt no. ' + p.receipt);
+  let y = pdfHeader(doc, 'Payment receipt', 'Receipt no. ' + p.receipt, atAddress(s, p));
   // Received from / receipt details
   doc.setFontSize(7.5); doc.setTextColor(...MUTED); doc.setFont('helvetica', 'normal');
   doc.text('Received from', M, y); doc.text('Receipt details', W / 2 + 4, y);
   doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text(s.name, M, y + 6);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
-  const left = ['Student ID: ' + s.id, s.phone ? 'Phone: ' + s.phone : '', s.email ? 'Email: ' + s.email : '', 'Course: ' + s.course].filter(Boolean);
+  const left = ['Student ID: ' + s.id, s.phone ? 'Phone: ' + s.phone : '', s.email ? 'Email: ' + s.email : '', 'Course: ' + s.course,
+                bName(s) ? 'Branch: ' + bName(s) : ''].filter(Boolean);
   left.forEach((t, k) => doc.text(doc.splitTextToSize(t, W / 2 - 20)[0], M, y + 11.5 + k * 5));
-  const right = [['Receipt no.', p.receipt], ['Payment date', showDate(p.date)], ['Payment mode', p.mode],
+  const right = [['Receipt no.', p.receipt], ['Payment date', showDate(p.date)], ['Payment mode', p.mode], ['Paid at', atName(s, p) || '-'],
                  ['Received by', !p.by || p.by === 'seed' ? '-' : p.by]];
   right.forEach(([k, v], j) => { doc.setTextColor(...MUTED); doc.text(k, W / 2 + 4, y + 6 + j * 5.5);
     doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.text(String(v), W - M, y + 6 + j * 5.5, {align: 'right'}); doc.setFont('helvetica', 'normal'); });
-  y += 12 + Math.max(left.length * 5, 22);
+  y += 12 + Math.max(left.length * 5, right.length * 5.5);
   // Amount box
   doc.setFillColor(255, 244, 235); doc.setDrawColor(...BRAND_ORANGE); doc.setLineWidth(0.4);
   doc.roundedRect(M, y, W - 2 * M, 22, 2.5, 2.5, 'FD');
@@ -1598,7 +1654,7 @@ function drawTx() {
   $('txrows').innerHTML = list.map(({s, p}) => `<tr class="click" onclick="matchMedia('(max-width:600px)').matches ? receiptModal('${s.id}','${p.receipt}') : showDetail('${s.id}')">
       <td>${showDate(p.date)}</td><td><b>${esc(p.receipt)}</b></td>
       <td class="wrap">${esc(s.name)}<span class="sub">${s.id}${multiBranch() ? ' · ' + esc(bCode(s)) : ''} · ${esc(s.course)}<span class="mo"> · ${esc(p.mode)}</span></span></td>
-      <td class="hm">${esc(p.mode)}</td><td class="hm">${!p.by || p.by === 'seed' ? '-' : esc(p.by)}</td>
+      <td class="hm">${esc(p.mode)}</td><td class="hm">${!p.by || p.by === 'seed' ? '-' : esc(p.by)}${payAt(s, p) !== s.branch ? `<span class="sub">at ${esc(atName(s, p))}</span>` : ''}</td>
       <td class="n">${fmt(p.amount)}</td>
       <td class="n noprint hm"><button class="sm" onclick="event.stopPropagation();receiptModal('${s.id}','${p.receipt}')">Receipt</button></td></tr>`).join('')
     || '<tr><td colspan="7" class="empty">No payments match these filters.</td></tr>';
@@ -1606,8 +1662,8 @@ function drawTx() {
   $('txmodes').textContent = Object.keys(byMode).length ? 'By mode: ' + Object.entries(byMode).map(([m, v]) => m + ' ' + fmt(v)).join('  ·  ') : '';
 }
 function exportTxCsv() {
-  const rows = [['Date', 'Receipt no', 'Student ID', 'Name', 'Branch', 'Course', 'Mode', 'Received by', 'Amount']];
-  txFiltered().forEach(({s, p}) => rows.push([p.date, p.receipt, s.id, s.name, bName(s), s.course, p.mode, !p.by || p.by === 'seed' ? '' : p.by, p.amount]));
+  const rows = [['Date', 'Receipt no', 'Student ID', 'Name', 'Branch', 'Course', 'Mode', 'Paid at', 'Received by', 'Amount']];
+  txFiltered().forEach(({s, p}) => rows.push([p.date, p.receipt, s.id, s.name, bName(s), s.course, p.mode, atName(s, p), !p.by || p.by === 'seed' ? '' : p.by, p.amount]));
   const csv = rows.map(r => r.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], {type: 'text/csv'}));
@@ -1623,8 +1679,8 @@ function exportTxPdf() {
     Object.entries(byMode).forEach(([m, v]) => boxes.push([m, rs(v)]));
     y = summaryBoxes(doc, y, boxes);
     doc.autoTable({...tableStyle, startY: y,
-      head: [['Date', 'Receipt no.', 'Student', 'Course', 'Mode', 'Received by', 'Amount']],
-      body: list.map(({s, p}) => [showDate(p.date), p.receipt, s.name + '\n' + s.id + (multiBranch() ? ' | ' + bCode(s) : ''), s.course, p.mode, !p.by || p.by === 'seed' ? '-' : p.by, rs(p.amount)]),
+      head: [['Date', 'Receipt no.', 'Student', 'Course', 'Mode', 'Received by / at', 'Amount']],
+      body: list.map(({s, p}) => [showDate(p.date), p.receipt, s.name + '\n' + s.id + (multiBranch() ? ' | ' + bCode(s) : ''), s.course, p.mode, (!p.by || p.by === 'seed' ? '-' : p.by) + (multiBranch() || payAt(s, p) !== s.branch ? '\n' + atName(s, p) : ''), rs(p.amount)]),
       foot: [['Total (' + list.length + ')', '', '', '', '', '', rs(total)]],
       columnStyles: {0: {cellWidth: 22}, 1: {cellWidth: 20}, 6: {halign: 'right'}},
       didParseCell: d => { if (d.column.index === 6) d.cell.styles.halign = 'right'; }});
