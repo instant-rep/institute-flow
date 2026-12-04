@@ -23,7 +23,7 @@ function showSettings() {
   <div class="two" style="margin-bottom:18px;align-items:start">
     <div class="card"><h2>My account</h2>
       <div class="who-cell" style="margin-bottom:18px"><div class="mini" style="width:44px;height:44px;font-size:16px">${esc(me.name[0].toUpperCase())}</div>
-        <div><b style="font-weight:600">${esc(me.name)}</b><span class="sub">${me.role}${me.email ? ' · ' + esc(me.email) : ''}</span></div></div>
+        <div><b style="font-weight:600">${esc(me.name)}</b><span class="sub">${me.role}${me.email ? ' · ' + esc(me.email) : ''}</span><span class="sub">${isOwner() ? 'Works at all branches' : 'Works at ' + esc(myBranchText())}</span></div></div>
       <div class="sec" style="margin-bottom:14px">Change password</div>
       <div class="f"><label>Current password</label><input id="cp0" type="password" autocomplete="current-password"></div>
       <div class="f" style="margin-top:12px"><label>New password</label><input id="cp1" type="password" autocomplete="new-password" placeholder="At least 8 characters"></div>
