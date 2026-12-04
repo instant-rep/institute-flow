@@ -37,10 +37,10 @@ function showSettings() {
       <div class="fgrid">
         <div class="s3"><label>Full name</label><input id="nu_name" placeholder="e.g. Priya S"></div>
         <div class="s3"><label>${LIVE ? 'Email' : 'Username'}</label><input id="nu_email" ${LIVE ? 'type="email" placeholder="e.g. priya@gmail.com"' : 'placeholder="e.g. priya"'}></div>
-        <div class="s3"><label>Role</label><select id="nu_role" onchange="$('nu_bwrap').style.display = this.value === 'owner' ? 'none' : ''">${roles.map(r => `<option value="${r}">${ROLE_LABEL[r]}</option>`).join('')}</select></div>
+        <div class="s3"><label>Role</label><select id="nu_role" onchange="newLoginRole(this.value)">${roles.map(r => `<option value="${r}">${ROLE_LABEL[r]}</option>`).join('')}</select></div>
         <div class="s3"><label>Temporary password</label><div style="display:flex;gap:8px"><input id="nu_pass" value="${randomPassword()}" style="font-family:ui-monospace,Menlo,monospace"><button type="button" onclick="$('nu_pass').value=randomPassword()" title="New random password">New</button></div></div>
       </div>
-      <div class="f" id="nu_bwrap"><label>Works at</label>${branchChecks('nu_b', assignable().length === 1 ? [assignable()[0].id] : curBranch ? [Number(curBranch)] : [])}
+      <div class="f" id="nu_bwrap"><label>Works at</label><div id="nu_bpick">${branchChecks('nu_b', assignable().length === 1 ? [assignable()[0].id] : curBranch ? [Number(curBranch)] : [], roles[0] === 'manager')}</div>
         <span class="help">A manager can look after more than one branch. Owners see every branch.</span></div>
       <span class="help">Share the ${LIVE ? 'email' : 'username'} and temporary password with them. They can change it here after signing in.</span>
       <div class="err" id="nuerr"></div>
@@ -166,11 +166,46 @@ async function setLoginActive(id, on, ev) {
 // Branches the signed-in person can link a login to: every active branch for the owner,
 // their own branches for a manager.
 const assignable = () => branchList().filter(b => b.active);
-function branchChecks(prefix, on) {
+function newLoginRole(role) {
+  $('nu_bwrap').style.display = role === 'owner' ? 'none' : '';
+  $('nu_bpick').innerHTML = branchChecks('nu_b', checked('nu_b').slice(0, role === 'manager' ? 99 : 1), role === 'manager');
+}
+// Branch picker: a dropdown with a search box. Managers can tick several branches;
+// staff and single-choice pickers get one.
+function branchChecks(prefix, on, multi = true) {
   const list = assignable();
   if (!list.length) return '<div class="muted">No branches yet.</div>';
-  return `<div class="bchecks">${list.map(b => `<label><input type="checkbox" class="${prefix}" value="${b.id}" ${on.includes(b.id) ? 'checked' : ''}>${esc(b.name)} <span class="code">${esc(b.code)}</span></label>`).join('')}</div>`;
+  const type = multi ? 'checkbox' : 'radio';
+  return `<div class="msel" id="${prefix}_box" data-multi="${multi ? 1 : 0}">
+    <button type="button" class="msel-btn" onclick="toggleMsel('${prefix}')"><span id="${prefix}_sum"></span><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></button>
+    <div class="msel-panel" id="${prefix}_panel" hidden>
+      ${list.length > 5 ? `<input class="msel-q" placeholder="Search branches" oninput="filterMsel('${prefix}', this.value)">` : ''}
+      <div class="msel-list">${list.map(b => `<label data-q="${esc((b.name + ' ' + b.code).toLowerCase())}"><input type="${type}" name="${prefix}" class="${prefix}" value="${b.id}" ${on.includes(b.id) ? 'checked' : ''} onchange="mselChanged('${prefix}')">${esc(b.name)} <span class="code">${esc(b.code)}</span></label>`).join('')}</div>
+    </div></div>`;
 }
+function mselSummary(prefix) {
+  const el = $(prefix + '_sum'); if (!el) return;
+  const names = checked(prefix).map(id => (branchById(id) || {}).name || '');
+  el.textContent = !names.length ? ($(prefix + '_box').dataset.multi === '1' ? 'Choose branches' : 'Choose a branch')
+    : names.length <= 2 ? names.join(', ') : names.length + ' branches';
+  el.classList.toggle('muted', !names.length);
+}
+function toggleMsel(prefix) {
+  const p = $(prefix + '_panel'); p.hidden = !p.hidden;
+  if (!p.hidden) { const q = p.querySelector('.msel-q'); if (q) q.focus(); }
+}
+function filterMsel(prefix, q) {
+  q = q.trim().toLowerCase();
+  $(prefix + '_panel').querySelectorAll('label').forEach(l => { l.hidden = q && !l.dataset.q.includes(q); });
+}
+function mselChanged(prefix) {
+  mselSummary(prefix);
+  if ($(prefix + '_box').dataset.multi !== '1') $(prefix + '_panel').hidden = true;
+}
+// Fill in the button text once a picker is on the page, and close an open one on an outside click.
+new MutationObserver(() => document.querySelectorAll('.msel').forEach(m => { if (!m.dataset.ready) { m.dataset.ready = 1; mselSummary(m.id.slice(0, -4)); } }))
+  .observe(document.documentElement, {childList: true, subtree: true});
+document.addEventListener('click', e => document.querySelectorAll('.msel-panel:not([hidden])').forEach(p => { if (!p.parentNode.contains(e.target)) p.hidden = true; }));
 const checked = prefix => [...document.querySelectorAll('input.' + prefix + ':checked')].map(x => Number(x.value));
 function drawBranches() {
   const list = db.branches || [];
@@ -252,9 +287,9 @@ function loginBranches(id) {
   const u = usersCache.find(x => x.id === id);
   const mineOnly = !isOwner(), others = (u.branches || []).filter(b => !assignable().some(a => a.id === b));
   openModal(`<h2>Branches for ${esc(u.name)}</h2>
-    <div class="muted">${ROLE_LABEL[u.role]} · ${u.role === 'manager' ? 'Tick every branch they manage.' : 'Tick the branch they work at.'}
+    <div class="muted">${ROLE_LABEL[u.role]} · ${u.role === 'manager' ? 'Tick every branch they manage.' : 'Pick the branch they work at.'}
       Past branches stay in their history for reports.</div>
-    <div class="f">${branchChecks('lb', u.branches || [])}</div>
+    <div class="f">${branchChecks('lb', u.branches || [], u.role === 'manager')}</div>
     ${mineOnly && others.length ? `<span class="help">They also work at ${others.map(b => esc((branchById(b) || {}).name || '')).join(', ')}, which you don't manage. That stays as it is.</span>` : ''}
     <div class="err" id="lberr"></div>
     <div class="actions"><button onclick="closeModal()">Cancel</button><button class="primary" onclick="saveLoginBranches('${esc(id)}')">Save</button></div>`);
