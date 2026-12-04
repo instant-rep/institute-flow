@@ -1,7 +1,13 @@
 """Institute fee manager API (FastAPI + Supabase PostgreSQL)."""
+import base64
 import csv
 import io
 import os
+import re
+import smtplib
+import ssl
+from email.message import EmailMessage
+from email.utils import formataddr
 from datetime import date
 from decimal import ROUND_DOWN, Decimal
 from typing import Literal, Optional
@@ -22,6 +28,11 @@ SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
 SUPABASE_ANON_KEY = os.environ["SUPABASE_ANON_KEY"]
 # Secret key, only needed for adding staff logins and resetting their passwords.
 SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
+# Optional: a mailbox for sending receipts. For Gmail, SMTP_PASSWORD is a 16-letter app password.
+SMTP_HOST = os.getenv("SMTP_HOST", "smtp.gmail.com")
+SMTP_PORT = int(os.getenv("SMTP_PORT", "465"))
+SMTP_USER = os.getenv("SMTP_USER", "")
+SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "").replace(" ", "")
 
 # prepare_threshold=None keeps this working with Supabase's pooler connection.
 pool = ConnectionPool(
@@ -142,7 +153,9 @@ def enroll(body: EnrollIn, user: User = Depends(require(*ALL_ROLES))):
     if not body.student_id and not (body.name and body.name.strip()):
         raise HTTPException(422, "Enter the student name.")
     total = body.total_fee.quantize(Decimal("0.01"))
-    each = (total / body.installments).quantize(Decimal("0.01"), ROUND_DOWN)
+    # Whole-rupee installments when the fee is in whole rupees; the last term takes the remainder.
+    step = Decimal("1") if total == total.to_integral_value() else Decimal("0.01")
+    each = (total / body.installments).quantize(step, ROUND_DOWN)
     if each <= 0:
         raise HTTPException(422, "Total fee is too small for that many installments.")
 
@@ -227,6 +240,72 @@ def add_payment(body: PaymentIn, user: User = Depends(require(*ALL_ROLES))):
             (body.enrollment_id, amount, body.paid_date, body.mode, user.id),
         ).fetchone()
     return {"payment_id": row["id"], "receipt_no": row["receipt_no"], "balance_after": balance - amount}
+
+
+# ---------- email a receipt ----------
+
+class ReceiptEmailIn(BaseModel):
+    receipt_no: str = Field(min_length=1, max_length=40)
+    to: str = Field(min_length=3, max_length=254)
+    pdf_base64: str = Field(min_length=10, max_length=4_000_000)
+
+
+EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+
+
+@app.post("/receipts/email")
+def email_receipt(body: ReceiptEmailIn, user: User = Depends(require(*ALL_ROLES))):
+    """Send the receipt PDF (made in the browser) to the student's email."""
+    if not (SMTP_USER and SMTP_PASSWORD):
+        raise HTTPException(503, "Email isn't set up yet. Add SMTP_USER and SMTP_PASSWORD in Vercel, then redeploy.")
+    to = body.to.strip()
+    if not EMAIL_RE.match(to):
+        raise HTTPException(422, "Enter a valid email address.")
+    try:
+        pdf = base64.b64decode(body.pdf_base64, validate=True)
+    except ValueError:
+        raise HTTPException(422, "The receipt file is damaged. Try again.")
+    if not pdf.startswith(b"%PDF"):
+        raise HTTPException(422, "The receipt file is damaged. Try again.")
+    with pool.connection() as conn:
+        p = conn.execute(
+            """select p.receipt_no, p.amount, p.paid_date, s.name, c.name as course
+               from payments p join enrollments e on e.id = p.enrollment_id
+               join students s on s.id = e.student_id join courses c on c.id = e.course_id
+               where p.receipt_no = %s""",
+            (body.receipt_no,),
+        ).fetchone()
+    if not p:
+        raise HTTPException(404, "Receipt not found.")
+
+    msg = EmailMessage()
+    msg["Subject"] = f"Payment receipt {p['receipt_no']} - SEEYAM"
+    msg["From"] = formataddr(("SEEYAM", SMTP_USER))
+    msg["To"] = to
+    msg.set_content(
+        f"Dear {p['name']},\n\n"
+        f"Thank you for your payment of Rs. {p['amount']:,} on {p['paid_date']:%d %b %Y} "
+        f"towards {p['course']}.\n"
+        f"Your receipt {p['receipt_no']} is attached.\n\n"
+        "Regards,\nSEEYAM\nFirst floor, Neela Arcade, No. 7, 200 Feet Radial Rd, Thoraipakkam, Chennai 600097\n"
+    )
+    msg.add_attachment(pdf, maintype="application", subtype="pdf",
+                       filename=f"Seeyam-receipt-{p['receipt_no']}.pdf")
+    try:
+        ctx = ssl.create_default_context()
+        if SMTP_PORT == 465:
+            server = smtplib.SMTP_SSL(SMTP_HOST, SMTP_PORT, context=ctx, timeout=20)
+        else:
+            server = smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=20)
+            server.starttls(context=ctx)
+        with server:
+            server.login(SMTP_USER, SMTP_PASSWORD)
+            server.send_message(msg)
+    except smtplib.SMTPAuthenticationError:
+        raise HTTPException(502, "The mailbox refused the sign-in. Check SMTP_USER and the app password in Vercel.")
+    except (smtplib.SMTPException, OSError) as e:
+        raise HTTPException(502, f"Could not send the email ({e.__class__.__name__}). Try again in a minute.")
+    return {"sent_to": to}
 
 
 # ---------- students and reports ----------

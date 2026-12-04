@@ -26,6 +26,7 @@ def config():
         "live": True,
         "supabase_url": os.environ["SUPABASE_URL"].rstrip("/"),
         "anon_key": os.environ["SUPABASE_ANON_KEY"],
+        "email": bool(os.getenv("SMTP_USER") and os.getenv("SMTP_PASSWORD")),
     }
 
 

@@ -254,6 +254,10 @@ textarea:focus{outline:none;border-color:var(--brand2);box-shadow:0 0 0 4px rgba
 .pwbox .eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:36px;height:36px;padding:0;margin:0;border:0;background:transparent;box-shadow:none;color:#6b7280;cursor:pointer;display:flex;align-items:center;justify-content:center;border-radius:8px}
 .pwbox .eye:hover{background:rgba(0,0,0,.05);color:#111827}
 .pwbox .eye svg{width:20px;height:20px}
+.savedtick{display:inline-block;background:var(--okbg);color:var(--ok);font-weight:600;font-size:13px;padding:4px 10px;border-radius:999px;margin-bottom:10px}
+.rbtns{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:18px}
+.hint.ok{color:var(--ok);margin-top:10px}
+#rmsg.err{margin-top:10px}
 </style>
 </head>
 <body>
@@ -294,6 +298,7 @@ const TICK = '<svg class="i" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = n => '₹' + Number(n).toLocaleString('en-IN');
+const r2 = n => Math.round(Number(n) * 100) / 100;
 const P = d => typeof d === 'string' ? new Date(d + 'T00:00:00') : new Date(d);
 const iso = d => { const x = P(d); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
 const today = () => iso(new Date());
@@ -675,15 +680,16 @@ function showDetail(id) {
         <td><span class="tag ${t.status}">${t.status}</span></td></tr>`).join('')}
       </tbody></table></div></div>
     <div class="card"><h2>Payment history</h2><div class="tablewrap"><table>
-      <thead><tr><th>Date</th><th>Receipt</th><th>Mode</th><th class="n">Amount</th></tr></thead><tbody>
-      ${s.payments.map(p => `<tr><td>${showDate(p.date)}</td><td>${p.receipt}</td><td>${p.mode}</td><td class="n">${fmt(p.amount)}</td></tr>`).join('')
-        || '<tr><td colspan="4" class="empty">No payments yet.</td></tr>'}
+      <thead><tr><th>Date</th><th>Receipt</th><th class="hm">Mode</th><th class="n">Amount</th><th class="noprint"></th></tr></thead><tbody>
+      ${s.payments.map(p => `<tr><td>${showDate(p.date)}</td><td>${p.receipt}</td><td class="hm">${p.mode}</td><td class="n">${fmt(p.amount)}</td>
+        <td class="n noprint"><button class="sm" onclick="receiptModal('${s.id}','${p.receipt}')">Receipt</button></td></tr>`).join('')
+        || '<tr><td colspan="5" class="empty">No payments yet.</td></tr>'}
       </tbody></table></div></div>
   </div>
   ${left || bal <= 0 ? '' : `
   <div class="card noprint"><h2>Record payment</h2>
     <div class="bar">
-      <div><label>Amount (₹)</label><input id="amt" type="number" min="1" value="${nd ? nd.remaining : bal}"></div>
+      <div><label>Amount (₹)</label><input id="amt" type="number" min="1" value="${r2(nd ? nd.remaining : bal)}"></div>
       <div><label>Mode</label><select id="mode"><option>UPI</option><option>Cash</option><option>Card</option><option>Bank transfer</option></select></div>
       <div><label>Payment date</label><input id="pdate" type="date" value="${today()}"></div>
       <button class="primary" onclick="addPayment('${s.id}')">Save payment</button>
@@ -696,10 +702,11 @@ function addPayment(id) {
   if (!date) { $('err').textContent = 'Choose a payment date.'; return; }
   if (LIVE) {
     liveSave(event.target, $('err'), () => api('/payments', {enrollment_id: s.eid, amount: amt, mode: $('mode').value, paid_date: date}))
-      .then(() => showDetail(id), () => {});
+      .then(r => { showDetail(id); receiptModal(id, r.receipt_no, true); }, () => {});
     return;
   }
   pay(s, amt, $('mode').value, date, me.name); save(); showDetail(id);
+  receiptModal(id, s.payments[s.payments.length - 1].receipt, true);
 }
 // Deactivate asks for a reason in an in-page form, so it works from the Students tab and the profile page.
 function afterStatusChange(id) {
@@ -992,7 +999,7 @@ function drawPayBox(id) {
       <td class="n">${t.status === 'Paid' ? '-' : fmt(t.remaining)}</td><td><span class="tag ${t.status}">${t.status}</span></td></tr>`).join('')}
     </tbody></table></div>
   <div class="bar">
-    <div><label>Amount (₹)</label><input id="amt" type="number" min="1" value="${nd ? nd.remaining : balanceOf(s)}"></div>
+    <div><label>Amount (₹)</label><input id="amt" type="number" min="1" value="${r2(nd ? nd.remaining : balanceOf(s))}"></div>
     <div><label>Mode</label><select id="mode"><option>UPI</option><option>Cash</option><option>Card</option><option>Bank transfer</option></select></div>
     <div><label>Payment date</label><input id="pdate" type="date" value="${today()}"></div>
     <button class="primary" onclick="savePayment('${s.id}')">Save payment</button>
@@ -1008,12 +1015,13 @@ function savePayment(id) {
     liveSave(event.target, $('err'), () => api('/payments', {enrollment_id: s.eid, amount: amt, mode: $('mode').value, paid_date: date}))
       .then(r => { const n = db.students.find(x => x.id === id);
         lastMsg = 'Payment of ' + fmt(amt) + ' saved for ' + s.name + '. Receipt ' + r.receipt_no + '. Balance now ' + fmt(balanceOf(n)) + '.';
-        showPayments(id); }, () => {});
+        showPayments(id); receiptModal(id, r.receipt_no, true); }, () => {});
     return;
   }
   pay(s, amt, $('mode').value, date, me.name); save();
-  lastMsg = 'Payment of ' + fmt(amt) + ' saved for ' + s.name + '. Receipt ' + s.payments[s.payments.length - 1].receipt + '. Balance now ' + fmt(balanceOf(s)) + '.';
-  showPayments(id);
+  const rno = s.payments[s.payments.length - 1].receipt;
+  lastMsg = 'Payment of ' + fmt(amt) + ' saved for ' + s.name + '. Receipt ' + rno + '. Balance now ' + fmt(balanceOf(s)) + '.';
+  showPayments(id); receiptModal(id, rno, true);
 }
 
 function showAdd() {
@@ -1124,12 +1132,12 @@ function pdfHeader(doc, title, sub) {
   doc.setTextColor(...INK);
   return y + 11;
 }
-function pdfFooters(doc) {
+function pdfFooters(doc, what) {
   const n = doc.internal.getNumberOfPages(), W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight();
   for (let i = 1; i <= n; i++) {
     doc.setPage(i); doc.setFontSize(7.5); doc.setTextColor(...MUTED);
     doc.setDrawColor(228, 232, 240); doc.setLineWidth(0.2); doc.line(14, H - 13, W - 14, H - 13);
-    doc.text(COMPANY.name + '  |  GSTIN ' + COMPANY.gst + '  |  This is a computer-generated report.', 14, H - 8.5);
+    doc.text(COMPANY.name + '  |  GSTIN ' + COMPANY.gst + '  |  This is a computer-generated ' + (what || 'report') + '.', 14, H - 8.5);
     doc.text('Page ' + i + ' of ' + n, W - 14, H - 8.5, {align: 'right'});
   }
 }
@@ -1218,6 +1226,136 @@ function exportStudentPdf(id) {
     pdfFooters(doc);
     doc.save('Seeyam-' + s.id + '-' + s.name.replace(/[^A-Za-z0-9]+/g, '-') + '.pdf');
   });
+}
+
+// ---------- Payment receipt: download, print, email ----------
+function inWords(n) {
+  const a = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen',
+             'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+  const b = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+  const two = x => x < 20 ? a[x] : b[Math.floor(x / 10)] + (x % 10 ? ' ' + a[x % 10] : '');
+  const three = x => (x >= 100 ? a[Math.floor(x / 100)] + ' Hundred' + (x % 100 ? ' ' : '') : '') + two(x % 100);
+  const words = x => {
+    if (!x) return 'Zero';
+    const parts = [], cr = Math.floor(x / 1e7), lk = Math.floor(x / 1e5) % 100, th = Math.floor(x / 1e3) % 100, rest = x % 1000;
+    if (cr) parts.push(words(cr) + ' Crore'); if (lk) parts.push(two(lk) + ' Lakh');
+    if (th) parts.push(two(th) + ' Thousand'); if (rest) parts.push(three(rest));
+    return parts.join(' ');
+  };
+  const rupees = Math.floor(r2(n)), paise = Math.round((r2(n) - rupees) * 100);
+  return 'Rupees ' + words(rupees) + (paise ? ' and ' + two(paise) + ' Paise' : '') + ' Only';
+}
+function receiptData(id, receipt) {
+  const s = db.students.find(x => x.id === id);
+  const i = s.payments.findIndex(p => p.receipt === receipt);
+  const p = s.payments[i], paidTill = r2(s.payments.slice(0, i + 1).reduce((x, q) => x + Number(q.amount), 0));
+  return {s, p, paidTill, balAfter: r2(s.total - paidTill)};
+}
+function buildReceipt(doc, id, receipt) {
+  const {s, p, paidTill, balAfter} = receiptData(id, receipt), W = doc.internal.pageSize.getWidth(), M = 14;
+  let y = pdfHeader(doc, 'Payment receipt', 'Receipt no. ' + p.receipt);
+  // Received from / receipt details
+  doc.setFontSize(7.5); doc.setTextColor(...MUTED); doc.setFont('helvetica', 'normal');
+  doc.text('RECEIVED FROM', M, y); doc.text('RECEIPT DETAILS', W / 2 + 4, y);
+  doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.text(s.name, M, y + 6);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
+  const left = ['Student ID: ' + s.id, s.phone ? 'Phone: ' + s.phone : '', s.email ? 'Email: ' + s.email : '', 'Course: ' + s.course].filter(Boolean);
+  left.forEach((t, k) => doc.text(doc.splitTextToSize(t, W / 2 - 20)[0], M, y + 11.5 + k * 5));
+  const right = [['Receipt no.', p.receipt], ['Payment date', showDate(p.date)], ['Payment mode', p.mode],
+                 ['Received by', !p.by || p.by === 'seed' ? '-' : p.by]];
+  right.forEach(([k, v], j) => { doc.setTextColor(...MUTED); doc.text(k, W / 2 + 4, y + 6 + j * 5.5);
+    doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.text(String(v), W - M, y + 6 + j * 5.5, {align: 'right'}); doc.setFont('helvetica', 'normal'); });
+  y += 12 + Math.max(left.length * 5, 22);
+  // Amount box
+  doc.setFillColor(255, 244, 235); doc.setDrawColor(...BRAND_ORANGE); doc.setLineWidth(0.4);
+  doc.roundedRect(M, y, W - 2 * M, 22, 2.5, 2.5, 'FD');
+  doc.setFontSize(8); doc.setTextColor(...MUTED); doc.text('AMOUNT RECEIVED', M + 5, y + 7);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.setTextColor(...GREEN); doc.text(rs(p.amount), M + 5, y + 16);
+  doc.setFont('helvetica', 'italic'); doc.setFontSize(8.5); doc.setTextColor(...INK);
+  doc.text(doc.splitTextToSize(inWords(p.amount), 100), W - M - 5, y + 10, {align: 'right'});
+  y += 30;
+  doc.setFont('helvetica', 'normal');
+  doc.autoTable({...tableStyle, startY: y,
+    head: [['#', 'Description', 'Amount']],
+    body: [['1', 'Course fee - ' + s.course + '\n' + s.id + ' | ' + p.mode + ' payment on ' + showDate(p.date), rs(p.amount)]],
+    foot: [['', 'Total received', rs(p.amount)]],
+    columnStyles: {0: {cellWidth: 10}, 2: {halign: 'right', cellWidth: 40}},
+    didParseCell: d => { if (d.column.index === 2) d.cell.styles.halign = 'right'; }});
+  y = doc.lastAutoTable.finalY + 8;
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.text('Fee summary', M, y);
+  const nd = nextDue(s);
+  y = summaryBoxes(doc, y + 3, [['Total fee', rs(s.total)], ['Paid till this receipt', rs(paidTill), GREEN],
+    ['Balance after this', rs(balAfter), balAfter > 0 ? RED : GREEN], ['Next due', balAfter > 0 && nd ? showDate(nd.due) : '-']]);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...MUTED);
+  doc.text('Thank you for your payment. Please keep this receipt for your records.', M, y + 2);
+  doc.text('This is a computer-generated receipt and does not need a signature.', M, y + 7);
+  pdfFooters(doc, 'receipt');
+  return 'Seeyam-receipt-' + p.receipt + '-' + s.name.replace(/[^A-Za-z0-9]+/g, '-') + '.pdf';
+}
+async function receiptPdf(id, receipt, btn) {
+  const label = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = 'Preparing...'; }
+  try {
+    await loadPdfLib();
+    const doc = new window.jspdf.jsPDF({unit: 'mm', format: 'a4'});
+    const name = buildReceipt(doc, id, receipt);
+    return {doc, name};
+  } finally { if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = label; } }
+}
+function receiptMsg(t, ok) { const e = $('rmsg'); if (e) { e.textContent = t; e.className = ok ? 'hint ok' : 'err'; } }
+async function downloadReceipt(id, receipt, btn) {
+  try { const {doc, name} = await receiptPdf(id, receipt, btn); doc.save(name); }
+  catch (e) { receiptMsg('Could not create the PDF. Check your internet connection and try again.'); }
+}
+async function printReceipt(id, receipt, btn) {
+  try {
+    const {doc} = await receiptPdf(id, receipt, btn);
+    doc.autoPrint();
+    const old = $('printframe'); if (old) old.remove();
+    const f = document.createElement('iframe'); f.id = 'printframe';
+    f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+    f.src = doc.output('bloburl'); document.body.appendChild(f);
+    f.onload = () => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { window.open(f.src); } };
+  } catch (e) { receiptMsg('Could not create the PDF. Check your internet connection and try again.'); }
+}
+async function emailReceipt(id, receipt, btn) {
+  const to = $('rto').value.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) { receiptMsg('Enter a valid email address.'); return; }
+  if (!LIVE) { receiptMsg('Email works in the live app, not in this demo. Use Download or Print here.'); return; }
+  receiptMsg('', true);
+  try {
+    const {doc} = await receiptPdf(id, receipt, btn);
+    btn.disabled = true; btn.textContent = 'Sending...';
+    const b64 = doc.output('datauristring').split(',')[1];
+    await api('/receipts/email', {receipt_no: receipt, to, pdf_base64: b64});
+    receiptMsg('Receipt sent to ' + to + '.', true);
+  } catch (e) { receiptMsg(e.message === 'load' ? 'Could not create the PDF. Check your internet connection.' : e.message); }
+  finally { btn.disabled = false; btn.textContent = 'Send'; }
+}
+function receiptModal(id, receipt, justSaved) {
+  const {s, p} = receiptData(id, receipt);
+  closeModal();
+  const m = document.createElement('div');
+  m.className = 'overlay'; m.id = 'modal';
+  m.onclick = e => { if (e.target === m) closeModal(); };
+  const mailOff = LIVE && LIVE.email === false;
+  m.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="mt">
+    ${justSaved ? '<div class="savedtick">✓ Payment saved</div>' : ''}
+    <h2 id="mt">Receipt ${esc(p.receipt)}</h2>
+    <div class="muted">${esc(s.name)} · ${fmt(p.amount)} · ${esc(p.mode)} · ${showDate(p.date)}</div>
+    <div class="rbtns">
+      <button onclick="downloadReceipt('${s.id}','${p.receipt}',this)">Download PDF</button>
+      <button onclick="printReceipt('${s.id}','${p.receipt}',this)">Print</button>
+    </div>
+    <div class="f"><label>Email receipt to</label>
+      <div style="display:flex;gap:8px"><input id="rto" type="email" placeholder="student@gmail.com" value="${esc(s.email || '')}">
+      <button class="primary" ${mailOff ? 'disabled' : ''} onclick="emailReceipt('${s.id}','${p.receipt}',this)">Send</button></div>
+      ${mailOff ? '<span class="help">Email isn\'t set up yet. The owner needs to add the mailbox settings in Vercel.</span>' : ''}</div>
+    <div id="rmsg"></div>
+    <div class="actions"><button onclick="closeModal()">Done</button></div>
+  </div>`;
+  document.body.appendChild(m);
+  document.addEventListener('keydown', escClose);
 }
 
 init();
