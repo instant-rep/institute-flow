@@ -344,6 +344,9 @@ function makeSchedule(total, terms, interval, joined) {
   }
   return list;
 }
+function joinCell(s) {
+  return showDate(s.joined) + (s.joined > today() ? '<span class="sub">Starts soon</span>' : '');
+}
 function newStudent(name, phone, course, total, terms, interval, joined) {
   return {id: 'STU-' + String(db.nextId++).padStart(4, '0'), name, phone, course, total, joined,
           status: 'Active', leftDate: null, leftReason: null, deactivatedBy: null,
@@ -680,7 +683,7 @@ function showDetail(id) {
       <div style="display:flex;align-items:center;gap:14px">
         <div class="avatar" style="background:var(--brand);color:#fff;width:48px;height:48px;font-size:18px">${esc(s.name[0].toUpperCase())}</div>
         <div><div style="font-size:19px;font-weight:650">${esc(s.name)} <span class="tag ${s.status}" style="vertical-align:2px">${s.status}</span></div>
-          <div class="muted">${esc(s.phone)}${s.email ? ' · ' + esc(s.email) : ''} · Joined ${showDate(s.joined)}</div>
+          <div class="muted">${esc(s.phone)}${s.email ? ' · ' + esc(s.email) : ''} · ${s.joined > today() ? 'Joins' : 'Joined'} ${showDate(s.joined)}</div>
           ${left ? `<div class="muted">Left on ${showDate(s.leftDate)}: ${esc(s.leftReason)} (by ${esc(s.deactivatedBy)})</div>` : ''}</div>
       </div>
       <div class="noprint" style="display:flex;gap:8px;flex-wrap:wrap">
@@ -950,7 +953,7 @@ function showStudents() {
         ${[...new Set(db.students.map(s => s.course))].sort().map(c => `<option>${esc(c)}</option>`).join('')}</select></div>
     </div>
     <div class="tablewrap stable"><table>
-      <thead><tr><th>Student</th><th>Phone</th><th>Course</th><th>Joined</th><th>Status</th><th class="n">Balance</th><th class="n">Actions</th></tr></thead>
+      <thead><tr><th>Student</th><th>Phone</th><th>Course</th><th>Joining date</th><th>Status</th><th class="n">Balance</th><th class="n">Actions</th></tr></thead>
       <tbody id="srows"></tbody></table></div>
     <div class="scards" id="scards"></div>
   </div>`;
@@ -976,7 +979,7 @@ function drawStudents() {
     <tr class="click" onclick="showDetail('${s.id}')">
       <td><div class="who-cell"><div class="mini ${s.status === 'Left' ? 'off' : ''}">${esc(s.name[0].toUpperCase())}</div>
         <div>${esc(s.name)}<span class="sub">${sub(s)}</span></div></div></td>
-      <td>${esc(s.phone || '-')}</td><td>${esc(s.course)}</td><td>${showDate(s.joined)}</td>
+      <td>${esc(s.phone || '-')}</td><td>${esc(s.course)}</td><td>${joinCell(s)}</td>
       <td><span class="tag ${s.status}">${s.status}</span></td><td class="n">${bal(s)}</td><td>${acts(s)}</td></tr>`).join('')
     || '<tr><td colspan="7" class="empty">No students match.</td></tr>';
   $('scards').innerHTML = list.map(s => `
@@ -985,7 +988,7 @@ function drawStudents() {
         <div><b style="font-weight:600">${esc(s.name)}</b><span class="sub">${sub(s)}</span></div></div>
         <span class="tag ${s.status}">${s.status}</span></div>
       <div class="meta"><div><small>Course</small>${esc(s.course)}</div><div><small>Phone</small>${esc(s.phone || '-')}</div>
-        <div><small>Joined</small>${showDate(s.joined)}</div><div><small>Balance</small>${bal(s)}</div></div>
+        <div><small>Joining date</small>${joinCell(s)}</div><div><small>Balance</small>${bal(s)}</div></div>
       ${acts(s)}
     </div>`).join('') || '<div class="empty">No students match.</div>';
 }
@@ -1066,7 +1069,7 @@ function showAdd() {
         <div class="s3"><label>Total fee (₹)</label><input id="tf" type="number" min="1" placeholder="e.g. 60000" oninput="drawPreview()"></div>
         <div class="s2"><label>Installments</label><input id="nt" type="number" min="1" max="24" value="4" oninput="drawPreview()"><span class="help">How many parts the fee is split into</span></div>
         <div class="s2"><label>Months between</label><select id="iv" onchange="drawPreview()"><option value="1" selected>Every 1 month</option><option value="2">Every 2 months</option><option value="3">Every 3 months</option></select><span class="help">Gap between two due dates</span></div>
-        <div class="s2"><label>Joining date</label><input id="jd" type="date" value="${today()}" onchange="drawPreview()"><span class="help">First installment is due on this date</span></div>
+        <div class="s2"><label>Joining date</label><input id="jd" type="date" value="${today()}" onchange="drawPreview()"><span class="help">Can be a future date. First installment is due on this date</span></div>
       </div>
       <div class="err" id="err"></div>
       <div class="actions"><button class="primary" onclick="saveStudent()">Save student</button><button onclick="showAdd()">Clear</button></div>
@@ -1221,7 +1224,7 @@ function exportStudentPdf(id) {
     let y = pdfHeader(doc, 'Student fee report', s.id + '  |  ' + s.course);
     doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.text(s.name, 14, y + 1);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...MUTED);
-    const info = [s.id, s.phone, s.email, 'Joined ' + showDate(s.joined), 'Status: ' + s.status].filter(Boolean).join('   |   ');
+    const info = [s.id, s.phone, s.email, (s.joined > today() ? 'Joins ' : 'Joined ') + showDate(s.joined), 'Status: ' + s.status].filter(Boolean).join('   |   ');
     doc.text(info, 14, y + 7);
     y += 12;
     if (left) { doc.text('Left on ' + showDate(s.leftDate) + ': ' + (s.leftReason || '') + ' (by ' + s.deactivatedBy + ')', 14, y); y += 6; }
