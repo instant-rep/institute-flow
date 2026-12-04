@@ -147,8 +147,8 @@ def add_user(body: NewUserIn, user: User = Depends(require(*MANAGEMENT))):
     if body.role != "owner":
         if not body.branch_ids and len(user.branches) == 1:
             body.branch_ids = user.branches  # a manager with one branch adds staff to it
-        if not body.branch_ids:
-            raise HTTPException(422, "Choose at least one branch for this login.")
+        if not body.branch_ids and body.role == "staff":
+            raise HTTPException(422, "Choose the branch this staff member works at.")
         with pool.connection() as conn:
             branch_ids = valid_branches(conn, user, body.branch_ids)
     created = admin_auth("POST", "users", {

@@ -41,7 +41,7 @@ function showSettings() {
         <div class="s3"><label>Temporary password</label><div style="display:flex;gap:8px"><input id="nu_pass" value="${randomPassword()}" style="font-family:ui-monospace,Menlo,monospace"><button type="button" onclick="$('nu_pass').value=randomPassword()" title="New random password">New</button></div></div>
       </div>
       <div class="f" id="nu_bwrap"><label>Works at</label><div id="nu_bpick">${branchChecks('nu_b', assignable().length === 1 ? [assignable()[0].id] : curBranch ? [Number(curBranch)] : [], roles[0] === 'manager')}</div>
-        <span class="help">A manager can look after more than one branch. Owners see every branch.</span></div>
+        <span class="help">Staff need a branch. A manager can look after more than one, or none yet: pick them later in Branches, Edit. Owners see every branch.</span></div>
       <span class="help">Share the ${LIVE ? 'email' : 'username'} and temporary password with them. They can change it here after signing in.</span>
       <div class="err" id="nuerr"></div>
       <div class="actions" style="margin-top:8px"><button class="primary" onclick="addLogin()">Add login</button></div>
@@ -111,7 +111,7 @@ async function addLogin() {
   if (!LIVE && !/^[a-z0-9._-]{3,}$/.test(email)) { err.textContent = 'Username: at least 3 letters or numbers, no spaces.'; return; }
   if (pass.length < 8) { err.textContent = 'The password needs at least 8 characters.'; return; }
   const branch_ids = role === 'owner' ? [] : checked('nu_b');
-  if (role !== 'owner' && !branch_ids.length) { err.textContent = 'Tick at least one branch they work at.'; return; }
+  if (role === 'staff' && !branch_ids.length) { err.textContent = 'Tick the branch they work at.'; return; }
   if (!LIVE) {
     if (USERS[email]) { err.textContent = 'That username is taken.'; return; }
     USERS[email] = {pass, role: ROLE_LABEL[role], branches: branch_ids}; saveDemoUsers();
@@ -237,8 +237,8 @@ const branchManagerIds = b => !b ? [] : LIVE ? (b.manager_ids || [])
   : Object.entries(USERS).filter(([k, u]) => u.role === 'Manager' && !u.off && (u.branches || []).includes(b.id)).map(([k]) => k);
 function managerField(b) {
   const list = managerLogins(), cur = branchManagerIds(b)[0] || '';
-  if (!list.length) return `<div class="f"><label>Manager</label><span class="help">No manager logins yet. Add one under Logins below, then pick them here.</span></div>`;
-  return `<div class="f"><label>Manager</label><select id="bm"><option value="">Choose the branch manager</option>
+  if (!list.length) return `<div class="f"><label>Manager</label><span class="help">No manager logins yet. You can add the branch now, then add the manager under Logins and pick their branch there (or come back to Edit).</span></div>`;
+  return `<div class="f"><label>Manager</label><select id="bm"><option value="">${cur ? 'Choose the branch manager' : 'Assign later'}</option>
     ${list.map(u => `<option value="${esc(u.id)}" ${u.id === cur ? 'selected' : ''}>${esc(u.name)}</option>`).join('')}</select>
     ${b && cur ? '<span class="help">Changing the manager starts the new one from today. The previous manager keeps their history in reports.</span>' : ''}</div>`;
 }
@@ -267,7 +267,7 @@ async function saveBranch(id) {
   if (!id && list.some(b => b.code === code)) { err.textContent = 'The code ' + code + ' is already used.'; return; }
   if (id && !active && !list.some(b => b.id !== id && b.active)) { err.textContent = 'Keep at least one branch turned on.'; return; }
   const manager_id = $('bm') ? $('bm').value : '';
-  if ($('bm') && !manager_id) { err.textContent = 'Choose the branch manager.'; return; }
+  if (id && $('bm') && !manager_id && branchManagerIds(list.find(b => b.id === id)).length) { err.textContent = 'Choose the branch manager.'; return; }
   if (LIVE) {
     try { await liveSave(btn, err, () => id ? api('/branches/' + id, {name, address, phone, active, manager_id}, 'PUT') : api('/branches', {name, code, address, phone, manager_id})); }
     catch (e) { return; }
