@@ -375,7 +375,12 @@ async function login() {
     try {
       const r = await fetch(LIVE.supabase_url + '/auth/v1/token?grant_type=password', {method: 'POST',
         headers: {apikey: LIVE.anon_key, 'Content-Type': 'application/json'}, body: JSON.stringify({email: u, password: p})});
-      if (!r.ok) throw new Error('Wrong email or password.');
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        const why = (j.error_description || j.msg || j.message || '').toLowerCase();
+        throw new Error(why.includes('confirm') ? 'This email is not confirmed yet. Ask the owner to confirm it in Supabase.'
+          : r.status === 429 ? 'Too many tries. Wait a minute and try again.' : 'Wrong email or password.');
+      }
       setAuth(await r.json());
       await startLive();
     } catch (e) { $('lerr').textContent = e.message || 'Could not sign in. Try again.'; b.disabled = false; b.textContent = 'Sign in'; }
