@@ -24,7 +24,7 @@ function receiptData(id, receipt) {
 }
 function buildReceipt(doc, id, receipt) {
   const {s, p, paidTill, balAfter} = receiptData(id, receipt), W = doc.internal.pageSize.getWidth(), M = 14;
-  let y = pdfHeader(doc, p.cancelled ? 'Cancelled receipt' : 'Payment receipt', 'Receipt no. ' + p.receipt, atAddress(s, p));
+  let y = pdfHeader(doc, p.cancelled ? 'Cancelled receipt' : 'Payment receipt', 'Receipt no. ' + p.receipt, atAddress(s, p), receiptGst(s, p));
   if (p.cancelled) {
     doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
     const lines = doc.splitTextToSize(cancelNote(p) + ' This receipt does not count towards the fee.', W - 2 * M - 45), h = 8 + lines.length * 4;
@@ -63,7 +63,7 @@ function buildReceipt(doc, id, receipt) {
     columnStyles: {0: {cellWidth: 10}, 2: {halign: 'right', cellWidth: 40}},
     didParseCell: d => { if (d.column.index === 2) d.cell.styles.halign = 'right'; }});
   y = doc.lastAutoTable.finalY + 8;
-  if (p.cancelled) { pdfFooters(doc, 'receipt'); return 'Seeyam-receipt-' + p.receipt + '-cancelled.pdf'; }
+  if (p.cancelled) { pdfFooters(doc, 'receipt', receiptGst(s, p)); return 'Seeyam-receipt-' + p.receipt + '-cancelled.pdf'; }
   doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.text('Fee summary', M, y);
   const nd = nextDue(s);
   y = summaryBoxes(doc, y + 3, [['Total fee', rs(s.total)], ['Paid till this receipt', rs(paidTill), GREEN],
@@ -71,7 +71,7 @@ function buildReceipt(doc, id, receipt) {
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...MUTED);
   doc.text('Thank you for your payment. Please keep this receipt for your records.', M, y + 2);
   doc.text('This is a computer-generated receipt and does not need a signature.', M, y + 7);
-  pdfFooters(doc, 'receipt');
+  pdfFooters(doc, 'receipt', receiptGst(s, p));
   return 'Seeyam-receipt-' + p.receipt + '-' + s.name.replace(/[^A-Za-z0-9]+/g, '-') + '.pdf';
 }
 async function receiptPdf(id, receipt, btn) {

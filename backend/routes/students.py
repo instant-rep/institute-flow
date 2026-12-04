@@ -20,6 +20,7 @@ from backend.auth import (
 from backend.config import pool
 from backend.routes.batches import list_batches_for, list_trainers_for
 from backend.routes.branches import clean, list_branches_for
+from backend.routes.company import company
 
 router = APIRouter()
 
@@ -158,7 +159,7 @@ def load_students(conn, where: str, params: dict) -> list[dict]:
         """select p.enrollment_id, p.paid_date as date, p.receipt_no as receipt, p.mode,
                   p.amount, coalesce(r.full_name, '') as by,
                   pb.id as at, pb.code as at_code, pb.name as at_name, coalesce(pb.address, '') as at_address,
-                  coalesce(p.branch_id, s.branch_id) as rev,
+                  coalesce(p.gstin, '') as gstin, coalesce(p.branch_id, s.branch_id) as rev,
                   p.cancelled_at is not null as cancelled, p.cancelled_at::date as cancelled_on,
                   coalesce(p.cancel_reason, '') as cancel_reason, coalesce(cx.full_name, '') as cancelled_by
            from payments p left join profiles r on r.id = p.received_by
@@ -212,7 +213,8 @@ def bootstrap(user: User = Depends(current_user)):
         all_branches = conn.execute("select id, name, code, active from branches order by name").fetchall()
         trainers = list_trainers_for(conn)
         batches = list_batches_for(conn, user)
-    return {"courses": courses, "branches": branches, "students": students,
+        firm = company(conn)
+    return {"company": firm, "courses": courses, "branches": branches, "students": students,
             "my_branches": user.branches, "all_branches": all_branches, "trainers": trainers, "batches": batches}
 
 

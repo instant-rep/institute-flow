@@ -56,7 +56,7 @@ async function api(path, body, method) {
   const data = await r.json().catch(() => ({}));
   if (!r.ok) {
     const d = data.detail;
-    throw new Error(typeof d === 'string' ? d : Array.isArray(d) ? d.map(x => x.msg).join(', ') : 'Something went wrong. Try again.');
+    throw new Error(typeof d === 'string' ? d : Array.isArray(d) ? d.map(x => String(x.msg).replace(/^Value error, /, '')).join(', ') : 'Something went wrong. Try again.');
   }
   return data;
 }
@@ -65,6 +65,7 @@ let guestIds = [];
 async function loadData() {
   repCache = null;
   db = await api('/bootstrap');
+  applyCompany(db.company);
   for (const sid of guestIds) {
     if (db.students.some(x => x.sid === sid)) continue;
     try { (await api('/students/lookup?q=' + sid)).forEach(x => { x.guest = true; db.students.push(x); }); } catch (e) {}

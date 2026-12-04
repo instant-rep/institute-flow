@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from backend.auth import ALL_ROLES, User, in_scope, require
 from backend.config import SMTP_HOST, SMTP_PASSWORD, SMTP_PORT, SMTP_USER, pool
+from backend.routes.company import company, gstin_for
 
 router = APIRouter()
 
@@ -89,12 +90,13 @@ def add_payment(body: PaymentIn, user: User = Depends(require(*ALL_ROLES))):
         ).fetchone()
         row = conn.execute(
             """insert into payments (enrollment_id, amount, paid_date, mode, received_by, paid_at_branch_id,
-                                     receipt_no, branch_id)
-               values (%s, %s, %s, %s, %s::uuid, %s, %s, %s) returning id, receipt_no""",
+                                     receipt_no, branch_id, gstin)
+               values (%s, %s, %s, %s, %s::uuid, %s, %s, %s, %s) returning id, receipt_no, gstin""",
             (body.enrollment_id, amount, body.paid_date, body.mode, user.id, at, f"{n['code']}-{n['n']}",
-             branch_on(conn, e["student_id"], body.paid_date, e["branch_id"])),
+             branch_on(conn, e["student_id"], body.paid_date, e["branch_id"]), gstin_for(conn, at)),
         ).fetchone()
-    return {"payment_id": row["id"], "receipt_no": row["receipt_no"], "balance_after": balance - amount}
+    return {"payment_id": row["id"], "receipt_no": row["receipt_no"], "gstin": row["gstin"],
+            "balance_after": balance - amount}
 
 
 
@@ -132,19 +134,20 @@ def email_receipt(body: ReceiptEmailIn, user: User = Depends(require(*ALL_ROLES)
                where p.receipt_no = %s""",
             (body.receipt_no,),
         ).fetchone()
+        brand = company(conn).get("name") or "SEEYAM"
     if not p or not (user.sees(p["branch_id"]) or user.sees(p["at"])):
         raise HTTPException(404, "Receipt not found.")
 
     msg = EmailMessage()
-    msg["Subject"] = f"Payment receipt {p['receipt_no']} - SEEYAM"
-    msg["From"] = formataddr(("SEEYAM", SMTP_USER))
+    msg["Subject"] = f"Payment receipt {p['receipt_no']} - {brand}"
+    msg["From"] = formataddr((brand, SMTP_USER))
     msg["To"] = to
     msg.set_content(
         f"Dear {p['name']},\n\n"
         f"Thank you for your payment of Rs. {p['amount']:,} on {p['paid_date']:%d %b %Y} "
         f"towards {p['course']}.\n"
         f"Your receipt {p['receipt_no']} is attached.\n\n"
-        f"Regards,\nSEEYAM, {p['at_name']} branch\n{p['at_address']}\n"
+        f"Regards,\n{brand}, {p['at_name']} branch\n{p['at_address']}\n"
     )
     msg.add_attachment(pdf, maintype="application", subtype="pdf",
                        filename=f"Seeyam-receipt-{p['receipt_no']}.pdf")

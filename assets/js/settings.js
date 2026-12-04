@@ -47,6 +47,7 @@ function showSettings() {
       <div class="actions" style="margin-top:8px"><button class="primary" onclick="addLogin()">Add login</button></div>
     </div>` : ''}
   </div>
+  ${isOwner() ? companyCard() : ''}
   ${isOwner() ? `<div class="card" style="margin-bottom:18px"><div class="head" style="margin-bottom:12px"><h2 style="margin:0">Branches</h2>
       <button class="primary sm" onclick="branchModal()">+ Add branch</button></div>
     <div id="blist"></div></div>` : ''}
@@ -61,7 +62,8 @@ function showSettings() {
   if (canManageUsers()) { drawBatches(); drawTrainers(); drawUsers(); }
 }
 async function drawUsers() {
-  try { await fetchUsers(); } catch (e) { $('ulist').innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+  try { await fetchUsers(); } catch (e) { if ($('ulist')) $('ulist').innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }
+  if (!$('ulist')) return;  // left Settings while the list was loading
   const mine = u => (LIVE ? u.id === me.id : u.id === me.name);
   const may = u => me.role === 'Owner' || u.role === 'staff';
   $('ulist').innerHTML = `<div class="tablewrap"><table>
@@ -220,7 +222,7 @@ function drawBranches() {
     <thead><tr><th>Branch</th><th class="hm">Address</th><th>Manager</th><th class="n">Active students</th><th>Status</th><th class="n"></th></tr></thead><tbody>
     ${list.map(b => `<tr>
       <td class="wrap"><b style="font-weight:600">${esc(b.name)}</b> <span class="code">${esc(b.code)}</span>${b.phone ? `<span class="sub">${esc(b.phone)}</span>` : ''}</td>
-      <td class="hm wrap"><span class="muted">${esc(b.address || '-')}</span></td>
+      <td class="hm wrap"><span class="muted">${esc(b.address || '-')}</span><span class="sub">GSTIN ${esc(b.gstin || COMPANY.gst)}${b.gstin ? '' : ' (company)'}</span></td>
       <td class="wrap">${esc(managers(b) || '-')}</td><td class="n">${count(b)}</td>
       <td><span class="tag ${b.active ? 'Active' : 'Left'}">${b.active ? 'Active' : 'Turned off'}</span></td>
       <td class="n"><button class="sm" onclick="branchModal(${b.id})">Edit</button></td></tr>`).join('')
@@ -256,6 +258,8 @@ async function branchModal(id) {
     <div class="f"><label>Code</label><input id="bc" value="${esc(b ? b.code : '')}" ${b ? 'disabled' : ''} maxlength="5" placeholder="e.g. VEL" style="text-transform:uppercase"></div>
     <div class="f"><label>Address</label><textarea id="ba" placeholder="Shown on this branch's receipts">${esc(b ? b.address : '')}</textarea></div>
     <div class="f"><label>Phone (optional)</label><input id="bp" type="tel" value="${esc(b ? b.phone : '')}"></div>
+    <div class="f"><label>GSTIN</label><input id="bg" value="${esc(b ? b.gstin || '' : COMPANY.gst)}" maxlength="15" placeholder="Blank: company GSTIN ${esc(COMPANY.gst)}" style="text-transform:uppercase">
+      <span class="help">Printed on receipts this branch issues. Leave blank to use the company GSTIN. Receipts already issued keep the GSTIN they were issued with.</span></div>
     ${managerField(b)}
     ${b ? `<div class="f"><label>Status</label><select id="bs"><option value="1" ${b.active ? 'selected' : ''}>Active</option><option value="0" ${b.active ? '' : 'selected'}>Turned off (no new students)</option></select></div>` : ''}
     <div class="err" id="berr"></div>
@@ -264,9 +268,10 @@ async function branchModal(id) {
 }
 async function saveBranch(id) {
   const name = $('bn').value.trim(), code = $('bc').value.trim().toUpperCase(), address = $('ba').value.trim(), phone = $('bp').value.trim(),
-        active = id ? $('bs').value === '1' : true, err = $('berr'), btn = event.target;
+        gstin = cleanGstin($('bg').value), active = id ? $('bs').value === '1' : true, err = $('berr'), btn = event.target;
   if (name.length < 2) { err.textContent = 'Enter the branch name.'; return; }
   if (!id && !/^[A-Z]{2,5}$/.test(code)) { err.textContent = 'The code needs 2 to 5 letters, for example VEL.'; return; }
+  if (gstin && !GSTIN_RE.test(gstin)) { err.textContent = 'A GSTIN has 15 characters, like 33ABCDE1234F1Z5. Check it, or leave it blank to use the company GSTIN.'; return; }
   const list = db.branches || [];
   if (list.some(b => b.id !== id && b.name.toLowerCase() === name.toLowerCase())) { err.textContent = 'A branch with that name already exists.'; return; }
   if (!id && list.some(b => b.code === code)) { err.textContent = 'The code ' + code + ' is already used.'; return; }
@@ -274,11 +279,11 @@ async function saveBranch(id) {
   const manager_id = $('bm') ? $('bm').value : '';
   if (id && $('bm') && !manager_id && branchManagerIds(list.find(b => b.id === id)).length) { err.textContent = 'Choose the branch manager.'; return; }
   if (LIVE) {
-    try { await liveSave(btn, err, () => id ? api('/branches/' + id, {name, address, phone, active, manager_id}, 'PUT') : api('/branches', {name, code, address, phone, manager_id})); }
+    try { await liveSave(btn, err, () => id ? api('/branches/' + id, {name, address, phone, gstin, active, manager_id}, 'PUT') : api('/branches', {name, code, address, phone, gstin, manager_id})); }
     catch (e) { return; }
   } else {
-    if (id) Object.assign(branchById(id), {name, address, phone, active});
-    else list.push({id: Math.max(0, ...list.map(b => b.id)) + 1, name, code, address, phone, active: true});
+    if (id) Object.assign(branchById(id), {name, address, phone, gstin, active});
+    else list.push({id: Math.max(0, ...list.map(b => b.id)) + 1, name, code, address, phone, gstin, active: true});
     db.branches = list; save();
     const bid = id || list[list.length - 1].id;
     if (manager_id) {
@@ -309,6 +314,33 @@ async function saveLoginBranches(id) {
     catch (e) { err.textContent = e.message; btn.disabled = false; btn.textContent = 'Save'; return; }
   } else { USERS[id].branches = [...new Set([...ids, ...keep])].sort(); saveDemoUsers(); }
   closeModal(); drawUsers(); if (isOwner()) drawBranches();
+}
+
+// Owner: company name, address and default GSTIN for receipts and reports.
+function companyCard() {
+  const c = COMPANY;
+  return `<div class="card" style="margin-bottom:18px"><div class="head" style="margin-bottom:6px"><h2 style="margin:0">Company</h2></div>
+    <p class="muted" style="margin:0 0 4px">Printed on every receipt and report. A branch with its own GSTIN uses that instead (see Branches). Receipts already issued keep the GSTIN they were issued with.</p>
+    <div class="bar" style="margin-top:10px">
+      <div><label>Company name</label><input id="cn" value="${esc(c.name)}"></div>
+      <div><label>GSTIN</label><input id="cg" value="${esc(c.gst)}" maxlength="15" style="text-transform:uppercase"></div>
+    </div>
+    <div class="f"><label>Tagline (optional)</label><input id="ct" value="${esc(c.tagline)}"></div>
+    <div class="f"><label>Address</label><textarea id="ca">${esc(c.address)}</textarea></div>
+    <div class="err" id="cerr2"></div><div id="cmsg"></div>
+    <div class="actions" style="margin-top:10px"><button class="primary" onclick="saveCompany(this)">Save company details</button></div></div>`;
+}
+async function saveCompany(btn) {
+  const name = $('cn').value.trim(), tagline = $('ct').value.trim(), address = $('ca').value.trim(), gstin = cleanGstin($('cg').value), err = $('cerr2');
+  err.textContent = ''; $('cmsg').textContent = '';
+  if (name.length < 2) { err.textContent = 'Enter the company name.'; return; }
+  if (address.length < 5) { err.textContent = 'Enter the company address.'; return; }
+  if (!GSTIN_RE.test(gstin)) { err.textContent = 'A GSTIN has 15 characters, like 33ABCDE1234F1Z5. Check it and try again.'; return; }
+  const c = {name, tagline, address, gstin};
+  if (LIVE) { try { await liveSave(btn, err, () => api('/company', c, 'PUT')); } catch (e) { return; } }
+  else { db.company = c; applyCompany(c); save(); }
+  showSettings();
+  $('cmsg').className = 'hint ok'; $('cmsg').textContent = 'Saved. New receipts and reports use these details.';
 }
 
 // Owner: every record in one JSON file, kept outside the app in case anything goes wrong.
