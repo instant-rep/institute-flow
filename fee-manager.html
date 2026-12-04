@@ -161,6 +161,33 @@ body.auth .wrap{max-width:none}
   .fgrid{grid-template-columns:repeat(2,minmax(0,1fr))}.s2,.s3{grid-column:span 2}
   .two{grid-template-columns:1fr}
 }
+/* students tab */
+.chips{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px}
+.chip{height:36px;padding:0 14px;border-radius:999px;font-size:13px;gap:8px}
+.chip b{font-weight:650}
+.chip.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.chip.on:hover{background:var(--ink)}
+.sfilters{display:grid;grid-template-columns:minmax(220px,2fr) 1fr;gap:14px;margin-bottom:16px}
+button.sm{height:34px;padding:0 12px;font-size:13px}
+.rowact{display:flex;gap:6px;justify-content:flex-end}
+.who-cell{display:flex;align-items:center;gap:11px}
+.mini{width:34px;height:34px;border-radius:50%;background:#e8edfb;color:var(--brand);display:grid;place-items:center;font-weight:650;font-size:13px;flex:none}
+.mini.off{background:var(--gray);color:var(--muted)}
+.scards{display:none}
+.scard{border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px;background:#fff}
+.scard .top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:10px}
+.scard .meta{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;font-size:13px;margin-bottom:12px}
+.scard .meta small{display:block;color:var(--muted);font-size:11.5px}
+.scard .rowact{justify-content:stretch}.scard .rowact button{flex:1}
+@media(max-width:760px){.stable{display:none}.scards{display:block}.sfilters{grid-template-columns:1fr}}
+/* modal */
+.overlay{position:fixed;inset:0;background:rgba(15,27,45,.45);display:grid;place-items:center;padding:16px;z-index:50}
+.modal{background:#fff;border-radius:16px;width:100%;max-width:440px;padding:24px;box-shadow:0 20px 60px rgba(15,27,45,.3)}
+.modal h2{margin:0 0 4px;font-size:18px;font-weight:650}
+.modal .f{margin-top:14px}
+textarea{font:inherit;color:var(--text);width:100%;min-height:76px;padding:10px 13px;border:1px solid #d6dce8;border-radius:10px;resize:vertical}
+textarea:focus{outline:none;border-color:var(--brand2);box-shadow:0 0 0 4px rgba(47,85,201,.13)}
+.modal .actions{justify-content:flex-end}
 @media print{aside,.noprint,#ph{display:none!important}body{background:#fff}.card,.metric{box-shadow:none}main{padding:0}}
 </style>
 </head>
@@ -181,6 +208,7 @@ const ICONS = {
   dashboard: '<svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
   enroll:    '<svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-3.9 3.1-7 7-7s7 3.1 7 7"/><path d="M19 8v6M16 11h6"/></svg>',
   payments:  '<svg class="i" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20"/><path d="M6 15h4"/></svg>',
+  students:  '<svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6.5 6.5-6.5s6.5 2.9 6.5 6.5"/><circle cx="17" cy="9" r="2.6"/><path d="M17 14c2.6 0 4.5 2 4.5 4.6"/></svg>',
   reports:   '<svg class="i" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5"/><path d="M9 17v-3M12 17v-5M15 17v-2"/></svg>'
 };
 const BRAND = {name: 'SkillKhata', sub: 'For institutes', tagline: 'Enrollment and fee management for institutes'};
@@ -316,13 +344,14 @@ function render() {
   }
   const tabs = [];
   if (canSeeDashboard()) tabs.push(['dashboard', 'Dashboard']);
-  tabs.push(['enroll', 'Enroll'], ['payments', 'Payments'], ['reports', 'Reports']);
+  tabs.push(['students', 'Students'], ['enroll', 'Enroll'], ['payments', 'Payments'], ['reports', 'Reports']);
   $('top').innerHTML = `
     <div class="brand">${LOGO(40)}<div><b>${BRAND.name}</b><small>${BRAND.sub}</small></div></div>
     <nav>${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" onclick="go('${k}')">${ICONS[k]}${l}</button>`).join('')}</nav>
     <div class="who"><div class="u"><div class="avatar">${esc(user[0].toUpperCase())}</div><div><b>${esc(user)}</b><small>${USERS[user].role}</small></div></div>
       <button onclick="logout()">Sign out</button></div>`;
   if (tab === 'dashboard' && canSeeDashboard()) showDashboard();
+  else if (tab === 'students') showStudents();
   else if (tab === 'enroll') showAdd();
   else if (tab === 'payments') showPayments();
   else showList();
@@ -454,7 +483,7 @@ function showDetail(id) {
           ${left ? `<div class="muted">Left on ${showDate(s.leftDate)}: ${esc(s.leftReason)} (by ${esc(s.deactivatedBy)})</div>` : ''}</div>
       </div>
       <div class="noprint" style="display:flex;gap:8px;flex-wrap:wrap">
-        <button onclick="go('reports')">Back</button>
+        <button onclick="go(tab)">Back</button>
         <button onclick="window.print()">Print / save PDF</button>
         ${canDeactivate() ? (left ? `<button onclick="reactivate('${s.id}')">Reactivate</button>`
                                   : `<button class="danger" onclick="deactivate('${s.id}')">Deactivate</button>`) : ''}
@@ -495,18 +524,103 @@ function addPayment(id) {
   if (!date) { $('err').textContent = 'Choose a payment date.'; return; }
   pay(s, amt, $('mode').value, date, user); save(); showDetail(id);
 }
+// Deactivate asks for a reason in an in-page form, so it works from the Students tab and the profile page.
+function afterStatusChange(id) {
+  if (tab === 'students' && $('srows')) drawStudents(); else showDetail(id);
+}
 function deactivate(id) {
   if (!canDeactivate()) return;
-  const s = db.students.find(x => x.id === id);
-  const reason = prompt('Reason for leaving (for example, discontinued or relocated):');
-  if (reason === null) return;
-  s.status = 'Left'; s.leftDate = today(); s.leftReason = reason.trim() || 'Not stated'; s.deactivatedBy = user;
-  save(); showDetail(id);
+  const s = db.students.find(x => x.id === id), bal = balanceOf(s);
+  closeModal();
+  const m = document.createElement('div');
+  m.className = 'overlay'; m.id = 'modal';
+  m.onclick = e => { if (e.target === m) closeModal(); };
+  m.innerHTML = `
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="mt">
+    <h2 id="mt">Deactivate ${esc(s.name)}?</h2>
+    <div class="muted">${s.id} · ${esc(s.course)}. Their record and payment history are kept, and you can reactivate them later.</div>
+    ${bal > 0 ? `<div class="hint" style="margin-top:14px">Unpaid balance of <b class="neg">${fmt(bal)}</b> will be shown as pending recovery.</div>` : ''}
+    <div class="f"><label>Reason</label><select id="dr">
+      <option>Discontinued the course</option><option>Relocated</option><option>Fee issues</option>
+      <option>Joined another institute</option><option>Course completed</option><option value="">Other</option></select></div>
+    <div class="f"><label>Note (optional)</label><textarea id="dn" placeholder="Anything to remember about this student"></textarea></div>
+    <div class="f"><label>Left on</label><input id="dd" type="date" value="${today()}" max="${today()}"></div>
+    <div class="err" id="derr"></div>
+    <div class="actions"><button onclick="closeModal()">Cancel</button>
+      <button class="primary" style="background:var(--bad);border-color:var(--bad);box-shadow:none" onclick="confirmDeactivate('${s.id}')">Deactivate</button></div>
+  </div>`;
+  document.body.appendChild(m);
+  document.addEventListener('keydown', escClose);
+  $('dr').focus();
+}
+function escClose(e) { if (e.key === 'Escape') closeModal(); }
+function closeModal() { const m = $('modal'); if (m) m.remove(); document.removeEventListener('keydown', escClose); }
+function confirmDeactivate(id) {
+  const s = db.students.find(x => x.id === id), r = $('dr').value, note = $('dn').value.trim(), d = $('dd').value;
+  if (!r && !note) { $('derr').textContent = 'Write a short note for the reason.'; return; }
+  if (!d) { $('derr').textContent = 'Choose the date the student left.'; return; }
+  s.status = 'Left'; s.leftDate = d; s.leftReason = [r, note].filter(Boolean).join(': '); s.deactivatedBy = user;
+  save(); closeModal(); afterStatusChange(id);
 }
 function reactivate(id) {
   if (!canDeactivate()) return;
   const s = db.students.find(x => x.id === id);
-  s.status = 'Active'; s.leftDate = null; s.leftReason = null; s.deactivatedBy = null; save(); showDetail(id);
+  s.status = 'Active'; s.leftDate = null; s.leftReason = null; s.deactivatedBy = null; save(); afterStatusChange(id);
+}
+
+// ---------- Students tab ----------
+let sFilter = 'Active';
+function showStudents() {
+  setHead('Students', 'Every student in one place. Open a profile, or deactivate and reactivate from here.');
+  $('app').innerHTML = `
+  <div class="card">
+    <div class="head" style="margin-bottom:14px"><h2 style="margin:0">All students</h2>
+      <button class="primary sm" onclick="go('enroll')">+ Enroll student</button></div>
+    <div class="chips" id="chips"></div>
+    <div class="sfilters">
+      <div><label>Search</label><input id="sq" placeholder="Name, ID, phone or course" oninput="drawStudents()"></div>
+      <div><label>Course</label><select id="sc" onchange="drawStudents()"><option value="">All courses</option>
+        ${[...new Set(db.students.map(s => s.course))].sort().map(c => `<option>${esc(c)}</option>`).join('')}</select></div>
+    </div>
+    <div class="tablewrap stable"><table>
+      <thead><tr><th>Student</th><th>Phone</th><th>Course</th><th>Joined</th><th>Status</th><th class="n">Balance</th><th class="n">Actions</th></tr></thead>
+      <tbody id="srows"></tbody></table></div>
+    <div class="scards" id="scards"></div>
+  </div>`;
+  drawStudents();
+}
+function setSFilter(f) { sFilter = f; drawStudents(); }
+function drawStudents() {
+  const q = $('sq').value.trim().toLowerCase(), c = $('sc').value;
+  const base = db.students.filter(s => (!c || s.course === c) &&
+    (!q || [s.name, s.id, s.phone, s.course].join(' ').toLowerCase().includes(q)));
+  const groups = [['Active', 'Active', s => s.status === 'Active'], ['Left', 'Left', s => s.status === 'Left'],
+                  ['Pending', 'Balance pending', s => s.status === 'Active' && balanceOf(s) > 0], ['All', 'All', () => true]];
+  $('chips').innerHTML = groups.map(([k, l, f]) =>
+    `<button class="chip ${sFilter === k ? 'on' : ''}" onclick="setSFilter('${k}')">${l} <b>${base.filter(f).length}</b></button>`).join('');
+  const list = base.filter(groups.find(g => g[0] === sFilter)[2]);
+  const acts = s => `<div class="rowact"><button class="sm" onclick="event.stopPropagation();showDetail('${s.id}')">Profile</button>
+    ${canDeactivate() ? (s.status === 'Left'
+      ? `<button class="sm" onclick="event.stopPropagation();reactivate('${s.id}')">Reactivate</button>`
+      : `<button class="sm danger" onclick="event.stopPropagation();deactivate('${s.id}')">Deactivate</button>`) : ''}</div>`;
+  const bal = s => `<span class="${balanceOf(s) > 0 ? 'neg' : 'pos'}">${fmt(balanceOf(s))}</span>`;
+  const sub = s => s.status === 'Left' ? `Left ${showDate(s.leftDate)}` : s.id;
+  $('srows').innerHTML = list.map(s => `
+    <tr class="click" onclick="showDetail('${s.id}')">
+      <td><div class="who-cell"><div class="mini ${s.status === 'Left' ? 'off' : ''}">${esc(s.name[0].toUpperCase())}</div>
+        <div>${esc(s.name)}<span class="sub">${sub(s)}</span></div></div></td>
+      <td>${esc(s.phone || '-')}</td><td>${esc(s.course)}</td><td>${showDate(s.joined)}</td>
+      <td><span class="tag ${s.status}">${s.status}</span></td><td class="n">${bal(s)}</td><td>${acts(s)}</td></tr>`).join('')
+    || '<tr><td colspan="7" class="empty">No students match.</td></tr>';
+  $('scards').innerHTML = list.map(s => `
+    <div class="scard">
+      <div class="top"><div class="who-cell"><div class="mini ${s.status === 'Left' ? 'off' : ''}">${esc(s.name[0].toUpperCase())}</div>
+        <div><b style="font-weight:600">${esc(s.name)}</b><span class="sub">${sub(s)}</span></div></div>
+        <span class="tag ${s.status}">${s.status}</span></div>
+      <div class="meta"><div><small>Course</small>${esc(s.course)}</div><div><small>Phone</small>${esc(s.phone || '-')}</div>
+        <div><small>Joined</small>${showDate(s.joined)}</div><div><small>Balance</small>${bal(s)}</div></div>
+      ${acts(s)}
+    </div>`).join('') || '<div class="empty">No students match.</div>';
 }
 
 function showPayments(sel) {
@@ -608,7 +722,7 @@ function saveStudent() {
   const email = $('em').value.trim();
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { $('err').textContent = 'Enter a valid email address.'; return; }
   const s = newStudent(name, $('ph').value.trim(), course, total, terms, Number($('iv').value), jd);
-  s.email = email; db.students.push(s); save(); tab = 'reports'; render(); showDetail(s.id);
+  s.email = email; db.students.push(s); save(); tab = 'students'; render(); showDetail(s.id);
 }
 
 render();
