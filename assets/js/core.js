@@ -17,7 +17,7 @@ const today = () => iso(new Date());
 const addDays = (d, n) => { const x = P(d); x.setDate(x.getDate() + n); return iso(x); };
 const addMonths = (d, m) => { const x = P(d); x.setMonth(x.getMonth() + m); return iso(x); };
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const showDate = d => { const x = P(d); return String(x.getDate()).padStart(2, '0') + ' ' + MONTHS[x.getMonth()] + ' ' + x.getFullYear(); };
+const showDate = d => { const x = P(d); return String(x.getDate()).padStart(2, '0') + '\u00a0' + MONTHS[x.getMonth()] + '\u00a0' + x.getFullYear(); };  // no-break spaces: a date stays on one line
 
 let db = JSON.parse(localStorage.getItem(KEY) || 'null');
 // me = the signed-in person {name, role}. In demo mode the logins are the fixed USERS above;

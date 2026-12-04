@@ -8,7 +8,7 @@ function showStudents() {
     <div class="head" style="margin-bottom:14px"><h2 style="margin:0">All students</h2>
       <button class="primary sm" onclick="go('enroll')">+ Enroll student</button></div>
     <div class="chips" id="chips"></div>
-    <div class="sfilters" ${batchList().length ? 'style="grid-template-columns:minmax(220px,2fr) 1fr 1fr"' : ''}>
+    <div class="sfilters${batchList().length ? ' b3' : ''}">
       <div><label>Search</label><input id="sq" placeholder="Name, ID, phone or course" oninput="drawStudents()"></div>
       <div><label>Course</label><select id="sc" onchange="drawStudents()"><option value="">All courses</option>
         ${[...new Set(visible().map(s => s.course))].sort().map(c => `<option>${esc(c)}</option>`).join('')}</select></div>
@@ -16,7 +16,7 @@ function showStudents() {
         ${batchList().filter(b => !curBranch || b.branch === Number(curBranch)).map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join('')}</select></div>` : ''}
     </div>
     <div class="tablewrap stable"><table>
-      <thead><tr><th>Student</th><th>Phone</th><th>Course</th><th>Joining date</th><th>Status</th><th class="n">Balance</th><th class="n">Actions</th></tr></thead>
+      <thead><tr><th>Student</th><th>Phone</th><th>Course</th><th>Joining date</th><th>Status</th><th class="n">Balance</th><th class="n"></th></tr></thead>
       <tbody id="srows"></tbody></table></div>
     <div class="scards" id="scards"></div>
   </div>`;
@@ -33,7 +33,7 @@ function drawStudents() {
   $('chips').innerHTML = groups.map(([k, l, f]) =>
     `<button class="chip ${sFilter === k ? 'on' : ''}" onclick="setSFilter('${k}')">${l} <b>${base.filter(f).length}</b></button>`).join('');
   const list = base.filter(groups.find(g => g[0] === sFilter)[2]);
-  const acts = s => `<div class="rowact"><button class="sm" onclick="event.stopPropagation();showDetail('${s.id}')">Profile</button>
+  const acts = (s, row) => `<div class="rowact">${row ? '' : `<button class="sm" onclick="event.stopPropagation();showDetail('${s.id}')">Profile</button>`}
     ${canDeactivate() ? (s.status === 'Left'
       ? `<button class="sm" onclick="event.stopPropagation();reactivate('${s.id}')">Reactivate</button>`
       : `<button class="sm danger" onclick="event.stopPropagation();deactivate('${s.id}')">Deactivate</button>`) : ''}</div>`;
@@ -45,7 +45,7 @@ function drawStudents() {
       <td><div class="who-cell"><div class="mini ${s.status === 'Left' ? 'off' : ''}">${esc(s.name[0].toUpperCase())}</div>
         <div>${esc(s.name)}<span class="sub">${sub(s)}</span></div></div></td>
       <td>${esc(s.phone || '-')}</td><td>${esc(s.course)}</td><td>${joinCell(s)}</td>
-      <td><span class="tag ${s.status}">${s.status}</span></td><td class="n">${bal(s)}</td><td>${acts(s)}</td></tr>`).join('')
+      <td><span class="tag ${s.status}">${s.status}</span></td><td class="n">${bal(s)}</td><td class="n">${acts(s, true)}</td></tr>`).join('')
     || '<tr><td colspan="7" class="empty">No students match.</td></tr>';
   $('scards').innerHTML = list.map(s => `
     <div class="scard">
