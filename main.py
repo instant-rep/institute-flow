@@ -424,6 +424,15 @@ class PasswordIn(BaseModel):
     password: str = Field(min_length=8)
 
 
+def admin_headers() -> dict:
+    # New Supabase secret keys (sb_secret_...) are not JWTs and go only in the apikey
+    # header. Legacy service_role keys (JWTs) also need the Authorization header.
+    h = {"apikey": SUPABASE_SERVICE_ROLE_KEY}
+    if not SUPABASE_SERVICE_ROLE_KEY.startswith("sb_"):
+        h["Authorization"] = f"Bearer {SUPABASE_SERVICE_ROLE_KEY}"
+    return h
+
+
 def admin_auth(method: str, path: str, body: Optional[dict] = None) -> dict:
     """Call the Supabase Auth admin API with the secret service role key."""
     if not SUPABASE_SERVICE_ROLE_KEY:
@@ -431,8 +440,7 @@ def admin_auth(method: str, path: str, body: Optional[dict] = None) -> dict:
     try:
         r = httpx.request(
             method, f"{SUPABASE_URL}/auth/v1/admin/{path}", json=body, timeout=15,
-            headers={"apikey": SUPABASE_SERVICE_ROLE_KEY,
-                     "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}"},
+            headers=admin_headers(),
         )
     except httpx.HTTPError:
         raise HTTPException(503, "Can't reach the login service. Try again.")
