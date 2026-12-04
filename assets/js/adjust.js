@@ -1,6 +1,6 @@
-// Corrections: cancel a wrong receipt (owner), give a discount, refund or settle a student who left (owner and managers).
+// Corrections: cancel a wrong receipt, give a discount, refund or settle a student who left (owner and managers).
 const MODES = ['UPI', 'Cash', 'Card', 'Bank transfer'];
-const canCancelPay = (s, p) => isOwner() && !p.cancelled && !s.settled;
+const canCancelPay = (s, p) => canDeactivate() && !isGuest(s) && !p.cancelled && !s.settled;
 const canDiscount = s => canDeactivate() && !isGuest(s) && s.status === 'Active' && balanceOf(s) > 0;
 const canRefund = s => canDeactivate() && !isGuest(s) && s.status === 'Left' && !s.settled;
 

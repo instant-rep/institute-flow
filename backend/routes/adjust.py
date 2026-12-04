@@ -42,7 +42,7 @@ class CancelIn(BaseModel):
 
 
 @router.post("/payments/{receipt_no}/cancel")
-def cancel_payment(receipt_no: str, body: CancelIn, user: User = Depends(require("owner"))):
+def cancel_payment(receipt_no: str, body: CancelIn, user: User = Depends(require(*MANAGEMENT))):
     """The receipt stays in the records, marked cancelled, and stops counting towards the fee."""
     with pool.connection() as conn:
         p = conn.execute(
