@@ -15,6 +15,7 @@ class BranchIn(BaseModel):
     code: str = Field(pattern=r"^[A-Za-z]{2,5}$")
     address: Optional[str] = Field(default=None, max_length=300)
     phone: Optional[str] = Field(default=None, max_length=30)
+    manager_id: Optional[str] = None
 
 
 class BranchEdit(BaseModel):
@@ -22,13 +23,42 @@ class BranchEdit(BaseModel):
     address: Optional[str] = Field(default=None, max_length=300)
     phone: Optional[str] = Field(default=None, max_length=30)
     active: bool = True
+    # The branch manager's login. Left out, the current manager stays.
+    manager_id: Optional[str] = None
 
 
 BRANCH_COLS = """b.id, b.name, b.code, coalesce(b.address, '') as address, coalesce(b.phone, '') as phone, b.active,
        (select count(*) from students s where s.branch_id = b.id and s.status = 'Active') as active_students,
        coalesce((select string_agg(p.full_name, ', ' order by p.full_name) from user_branches ub
                  join profiles p on p.id = ub.user_id
-                 where ub.branch_id = b.id and ub.to_date is null and p.role = 'manager' and p.active), '') as managers"""
+                 where ub.branch_id = b.id and ub.to_date is null and p.role = 'manager' and p.active), '') as managers,
+       coalesce((select array_agg(p.id::text order by p.full_name) from user_branches ub
+                 join profiles p on p.id = ub.user_id
+                 where ub.branch_id = b.id and ub.to_date is null and p.role = 'manager' and p.active), '{}'::text[]) as manager_ids"""
+
+
+def assign_manager(conn, branch_id: int, manager_id: Optional[str]):
+    """Make manager_id this branch's manager from today. The previous manager's link to this
+    branch ends yesterday (kept for manager reports); their other branches stay as they are."""
+    if not manager_id:
+        return
+    m = conn.execute(
+        "select role, active from profiles where id::text = %s", (manager_id,)
+    ).fetchone()
+    if not m or m["role"] != "manager" or not m["active"]:
+        raise HTTPException(422, "Pick an active manager login.")
+    # Other managers' open links to this branch: made today -> removed, older -> ended yesterday.
+    others = """p.id = ub.user_id and p.role = 'manager' and ub.branch_id = %(b)s
+                and ub.to_date is null and ub.user_id::text <> %(m)s"""
+    args = {"b": branch_id, "m": manager_id}
+    conn.execute("delete from user_branches ub using profiles p where " + others + " and ub.from_date >= current_date", args)
+    conn.execute("update user_branches ub set to_date = current_date - 1 from profiles p where " + others, args)
+    conn.execute(
+        """insert into user_branches (user_id, branch_id)
+           select %s::uuid, %s where not exists (select 1 from user_branches
+             where user_id::text = %s and branch_id = %s and to_date is null)""",
+        (manager_id, branch_id, manager_id, branch_id),
+    )
 
 
 def list_branches_for(conn, user: User) -> list[dict]:
@@ -63,12 +93,13 @@ def add_branch(body: BranchIn, user: User = Depends(require("owner"))):
             "insert into branches (name, code, address, phone) values (%s, %s, %s, %s) returning id",
             (body.name.strip(), code, clean(body.address), clean(body.phone)),
         ).fetchone()["id"]
+        assign_manager(conn, bid, body.manager_id)
         return conn.execute(f"select {BRANCH_COLS} from branches b where b.id = %s", (bid,)).fetchone()
 
 
 @router.put("/branches/{branch_id}")
 def edit_branch(branch_id: int, body: BranchEdit, user: User = Depends(require("owner"))):
-    """Name, address, phone and on/off. The code stays fixed because receipts carry it."""
+    """Name, address, phone, on/off and manager. The code stays fixed because receipts carry it."""
     with pool.connection() as conn:
         if conn.execute(
             "select 1 from branches where lower(name) = lower(%s) and id <> %s", (body.name.strip(), branch_id)
@@ -84,4 +115,5 @@ def edit_branch(branch_id: int, body: BranchEdit, user: User = Depends(require("
         ).fetchone()
         if not done:
             raise HTTPException(404, "Branch not found.")
+        assign_manager(conn, branch_id, body.manager_id)
         return conn.execute(f"select {BRANCH_COLS} from branches b where b.id = %s", (branch_id,)).fetchone()
