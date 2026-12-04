@@ -1,0 +1,421 @@
+"""Institute fee manager API (FastAPI + Supabase PostgreSQL)."""
+import csv
+import io
+import os
+from datetime import date
+from decimal import ROUND_DOWN, Decimal
+from typing import Literal, Optional
+
+import httpx
+from dateutil.relativedelta import relativedelta
+from dotenv import load_dotenv
+from fastapi import Depends, FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
+from pydantic import BaseModel, Field
+
+load_dotenv()
+SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
+SUPABASE_ANON_KEY = os.environ["SUPABASE_ANON_KEY"]
+
+# prepare_threshold=None keeps this working with Supabase's pooler connection.
+pool = ConnectionPool(
+    os.environ["DATABASE_URL"],
+    min_size=1,
+    max_size=5,
+    kwargs={"row_factory": dict_row, "prepare_threshold": None},
+    open=True,
+)
+
+app = FastAPI(title="Institute fee manager API")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:5173").split(","),
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+ALL_ROLES = ("owner", "manager", "staff")
+MANAGEMENT = ("owner", "manager")
+bearer = HTTPBearer(auto_error=False)
+
+
+# ---------- login and roles ----------
+
+class User(BaseModel):
+    id: str
+    name: str
+    role: str
+
+
+def current_user(creds: Optional[HTTPAuthorizationCredentials] = Depends(bearer)) -> User:
+    """Check the Supabase login token, then load the person's role."""
+    if not creds:
+        raise HTTPException(401, "Sign in first.")
+    try:
+        r = httpx.get(
+            f"{SUPABASE_URL}/auth/v1/user",
+            headers={"Authorization": f"Bearer {creds.credentials}", "apikey": SUPABASE_ANON_KEY},
+            timeout=10,
+        )
+    except httpx.HTTPError:
+        raise HTTPException(503, "Can't reach the login service. Try again.")
+    if r.status_code != 200:
+        raise HTTPException(401, "Your session expired. Sign in again.")
+    uid = r.json()["id"]
+    with pool.connection() as conn:
+        p = conn.execute(
+            "select full_name, role from profiles where id = %s::uuid and active", (uid,)
+        ).fetchone()
+    if not p:
+        raise HTTPException(403, "Your account has no access yet. Ask the owner to add you.")
+    return User(id=uid, name=p["full_name"], role=p["role"])
+
+
+def require(*roles: str):
+    def check(user: User = Depends(current_user)) -> User:
+        if user.role not in roles:
+            raise HTTPException(403, "You don't have access to this.")
+        return user
+    return check
+
+
+@app.get("/me")
+def me(user: User = Depends(current_user)):
+    return user
+
+
+# ---------- courses ----------
+
+class CourseIn(BaseModel):
+    name: str = Field(min_length=2)
+    default_fee: Optional[Decimal] = Field(default=None, gt=0)
+
+
+@app.get("/courses")
+def list_courses(user: User = Depends(current_user)):
+    with pool.connection() as conn:
+        return conn.execute(
+            "select id, name, default_fee from courses where active order by name"
+        ).fetchall()
+
+
+@app.post("/courses", status_code=201)
+def add_course(body: CourseIn, user: User = Depends(require(*MANAGEMENT))):
+    with pool.connection() as conn:
+        exists = conn.execute(
+            "select 1 from courses where lower(name) = lower(%s)", (body.name.strip(),)
+        ).fetchone()
+        if exists:
+            raise HTTPException(409, "That course already exists.")
+        return conn.execute(
+            "insert into courses (name, default_fee) values (%s, %s) returning id, name, default_fee",
+            (body.name.strip(), body.default_fee),
+        ).fetchone()
+
+
+# ---------- enroll ----------
+
+class EnrollIn(BaseModel):
+    # Either pass student_id for an existing student, or the new student's details.
+    student_id: Optional[int] = None
+    name: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    guardian_name: Optional[str] = None
+    course_id: int
+    total_fee: Decimal = Field(gt=0)
+    installments: int = Field(ge=1, le=24)
+    months_between: int = Field(ge=1, le=12)
+    start_date: date = Field(default_factory=date.today)
+
+
+@app.post("/enroll", status_code=201)
+def enroll(body: EnrollIn, user: User = Depends(require(*ALL_ROLES))):
+    if not body.student_id and not (body.name and body.name.strip()):
+        raise HTTPException(422, "Enter the student name.")
+    total = body.total_fee.quantize(Decimal("0.01"))
+    each = (total / body.installments).quantize(Decimal("0.01"), ROUND_DOWN)
+    if each <= 0:
+        raise HTTPException(422, "Total fee is too small for that many installments.")
+
+    with pool.connection() as conn:  # one transaction: all rows are saved, or none
+        if body.student_id:
+            s = conn.execute(
+                "select id, status from students where id = %s", (body.student_id,)
+            ).fetchone()
+            if not s:
+                raise HTTPException(404, "Student not found.")
+            if s["status"] != "Active":
+                raise HTTPException(409, "This student has left. Reactivate them first.")
+            sid = s["id"]
+        else:
+            sid = conn.execute(
+                """insert into students (name, phone, email, guardian_name, joined_on, created_by)
+                   values (%s, %s, %s, %s, %s, %s::uuid) returning id""",
+                (body.name.strip(), body.phone, body.email, body.guardian_name,
+                 body.start_date, user.id),
+            ).fetchone()["id"]
+
+        if not conn.execute(
+            "select 1 from courses where id = %s and active", (body.course_id,)
+        ).fetchone():
+            raise HTTPException(404, "Course not found.")
+
+        eid = conn.execute(
+            """insert into enrollments (student_id, course_id, total_fee, installments, start_date)
+               values (%s, %s, %s, %s, %s) returning id""",
+            (sid, body.course_id, total, body.installments, body.start_date),
+        ).fetchone()["id"]
+
+        terms = []
+        for i in range(body.installments):
+            amount = each if i < body.installments - 1 else total - each * (body.installments - 1)
+            due = body.start_date + relativedelta(months=i * body.months_between)
+            terms.append((eid, i + 1, due, amount))
+        with conn.cursor() as cur:
+            cur.executemany(
+                "insert into fee_schedule (enrollment_id, term_no, due_date, amount) values (%s, %s, %s, %s)",
+                terms,
+            )
+    return {"student_id": sid, "enrollment_id": eid, "terms": len(terms)}
+
+
+# ---------- payments ----------
+
+class PaymentIn(BaseModel):
+    enrollment_id: int
+    amount: Decimal = Field(gt=0)
+    mode: Literal["UPI", "Cash", "Card", "Bank transfer"]
+    paid_date: date = Field(default_factory=date.today)
+
+
+@app.post("/payments", status_code=201)
+def add_payment(body: PaymentIn, user: User = Depends(require(*ALL_ROLES))):
+    amount = body.amount.quantize(Decimal("0.01"))
+    if body.paid_date > date.today():
+        raise HTTPException(422, "Payment date can't be in the future.")
+    with pool.connection() as conn:
+        # Lock this enrollment so two people can't overpay at the same moment.
+        e = conn.execute(
+            """select e.total_fee, e.status, s.status as student_status
+               from enrollments e join students s on s.id = e.student_id
+               where e.id = %s for update of e""",
+            (body.enrollment_id,),
+        ).fetchone()
+        if not e:
+            raise HTTPException(404, "Enrollment not found.")
+        if e["status"] != "Active" or e["student_status"] != "Active":
+            raise HTTPException(409, "This student isn't active. Reactivate them to record payments.")
+        paid = conn.execute(
+            "select coalesce(sum(amount), 0) as paid from payments where enrollment_id = %s",
+            (body.enrollment_id,),
+        ).fetchone()["paid"]
+        balance = e["total_fee"] - paid
+        if amount > balance:
+            raise HTTPException(422, f"Amount is more than the balance of {balance}.")
+        row = conn.execute(
+            """insert into payments (enrollment_id, amount, paid_date, mode, received_by)
+               values (%s, %s, %s, %s, %s::uuid) returning id, receipt_no""",
+            (body.enrollment_id, amount, body.paid_date, body.mode, user.id),
+        ).fetchone()
+    return {"payment_id": row["id"], "receipt_no": row["receipt_no"], "balance_after": balance - amount}
+
+
+# ---------- students and reports ----------
+
+def student_rows(conn, q: str, status: str, pending_only: bool):
+    return conn.execute(
+        """select enrollment_id, student_id,
+                  'STU-' || lpad(student_id::text, 4, '0') as student_code,
+                  name, phone, course, student_status, enrollment_status,
+                  total_fee, paid, balance, next_due
+           from vw_enrollment_summary
+           where (%(st)s = 'All' or student_status = %(st)s)
+             and (%(q)s = '' or name ilike %(like)s or course ilike %(like)s)
+             and (not %(pend)s or balance > 0)
+           order by name, enrollment_id""",
+        {"st": status, "q": q.strip(), "like": f"%{q.strip()}%", "pend": pending_only},
+    ).fetchall()
+
+
+@app.get("/students")
+def list_students(
+    q: str = "",
+    status: Literal["Active", "Left", "All"] = "Active",
+    pending_only: bool = False,
+    user: User = Depends(current_user),
+):
+    """All-students report, one row per enrollment, with totals."""
+    with pool.connection() as conn:
+        rows = student_rows(conn, q, status, pending_only)
+    return {
+        "rows": rows,
+        "totals": {
+            "total_fee": sum(r["total_fee"] for r in rows),
+            "paid": sum(r["paid"] for r in rows),
+            "balance": sum(r["balance"] for r in rows),
+        },
+    }
+
+
+@app.get("/students/{student_id}/report")
+def student_report(student_id: int, user: User = Depends(current_user)):
+    """Student-wise report: fee, installment schedule, payment history, balance."""
+    with pool.connection() as conn:
+        s = conn.execute(
+            """select s.id, 'STU-' || lpad(s.id::text, 4, '0') as student_code,
+                      s.name, s.phone, s.email, s.guardian_name, s.joined_on,
+                      s.status, s.left_on, s.left_reason, d.full_name as deactivated_by
+               from students s left join profiles d on d.id = s.deactivated_by
+               where s.id = %s""",
+            (student_id,),
+        ).fetchone()
+        if not s:
+            raise HTTPException(404, "Student not found.")
+        enrollments = conn.execute(
+            """select enrollment_id, course, enrollment_status, total_fee, paid, balance, next_due
+               from vw_enrollment_summary where student_id = %s order by enrollment_id""",
+            (student_id,),
+        ).fetchall()
+        for e in enrollments:
+            e["schedule"] = conn.execute(
+                """select term_no, due_date, amount, remaining, status
+                   from vw_term_status where enrollment_id = %s order by term_no""",
+                (e["enrollment_id"],),
+            ).fetchall()
+            e["payments"] = conn.execute(
+                """select p.receipt_no, p.paid_date, p.mode, p.amount, r.full_name as received_by
+                   from payments p left join profiles r on r.id = p.received_by
+                   where p.enrollment_id = %s order by p.paid_date, p.id""",
+                (e["enrollment_id"],),
+            ).fetchall()
+    return {"student": s, "enrollments": enrollments}
+
+
+@app.get("/reports/students.csv")
+def export_csv(
+    q: str = "",
+    status: Literal["Active", "Left", "All"] = "Active",
+    pending_only: bool = False,
+    user: User = Depends(require(*ALL_ROLES)),
+):
+    with pool.connection() as conn:
+        rows = student_rows(conn, q, status, pending_only)
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(["ID", "Name", "Phone", "Course", "Status", "Total fee", "Paid", "Balance", "Next due"])
+    for r in rows:
+        w.writerow([r["student_code"], r["name"], r["phone"], r["course"], r["student_status"],
+                    r["total_fee"], r["paid"], r["balance"], r["next_due"] or ""])
+    return StreamingResponse(
+        iter([out.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=students-fee-report.csv"},
+    )
+
+
+# ---------- deactivate and reactivate ----------
+
+class DeactivateIn(BaseModel):
+    reason: str = Field(min_length=2)
+    left_on: date = Field(default_factory=date.today)
+
+
+@app.post("/students/{student_id}/deactivate")
+def deactivate(student_id: int, body: DeactivateIn, user: User = Depends(require(*MANAGEMENT))):
+    with pool.connection() as conn:
+        done = conn.execute(
+            """update students set status = 'Left', left_on = %s, left_reason = %s,
+                      deactivated_by = %s::uuid
+               where id = %s and status = 'Active' returning id""",
+            (body.left_on, body.reason.strip(), user.id, student_id),
+        ).fetchone()
+        if not done:
+            raise HTTPException(409, "Student not found or already left.")
+        # Unpaid enrollments are cancelled, so their open terms stop showing as overdue.
+        conn.execute(
+            """update enrollments e set status = 'Cancelled'
+               where e.student_id = %s and e.status = 'Active'
+                 and e.total_fee > (select coalesce(sum(amount), 0) from payments
+                                    where enrollment_id = e.id)""",
+            (student_id,),
+        )
+    return {"status": "Left"}
+
+
+@app.post("/students/{student_id}/reactivate")
+def reactivate(student_id: int, user: User = Depends(require(*MANAGEMENT))):
+    with pool.connection() as conn:
+        done = conn.execute(
+            """update students set status = 'Active', left_on = null, left_reason = null,
+                      deactivated_by = null
+               where id = %s and status = 'Left' returning id""",
+            (student_id,),
+        ).fetchone()
+        if not done:
+            raise HTTPException(409, "Student not found or already active.")
+        conn.execute(
+            "update enrollments set status = 'Active' where student_id = %s and status = 'Cancelled'",
+            (student_id,),
+        )
+    return {"status": "Active"}
+
+
+# ---------- dashboard ----------
+
+@app.get("/dashboard")
+def dashboard(user: User = Depends(require(*MANAGEMENT))):
+    with pool.connection() as conn:
+        totals = conn.execute(
+            """select count(distinct student_id) as active_students,
+                      coalesce(sum(total_fee), 0) as total_fee,
+                      coalesce(sum(paid), 0) as collected,
+                      coalesce(sum(balance), 0) as outstanding
+               from vw_enrollment_summary
+               where student_status = 'Active' and enrollment_status = 'Active'"""
+        ).fetchone()
+        left_unpaid = conn.execute(
+            "select coalesce(sum(balance), 0) as unpaid from vw_enrollment_summary where student_status = 'Left'"
+        ).fetchone()["unpaid"]
+        monthly = conn.execute(
+            """select to_char(date_trunc('month', paid_date), 'YYYY-MM') as month, sum(amount) as collected
+               from payments
+               where paid_date >= date_trunc('month', current_date) - interval '5 months'
+               group by 1 order by 1"""
+        ).fetchall()
+        courses = conn.execute(
+            """select course, count(*) as students, sum(total_fee) as total_fee, sum(paid) as collected
+               from vw_enrollment_summary
+               where student_status = 'Active' and enrollment_status = 'Active'
+               group by course order by course"""
+        ).fetchall()
+        overdue = conn.execute(
+            """select s.student_id, s.name, s.course, min(v.due_date) as overdue_since,
+                      sum(v.remaining) as amount
+               from vw_term_status v join vw_enrollment_summary s on s.enrollment_id = v.enrollment_id
+               where v.status = 'Overdue' and s.student_status = 'Active'
+               group by s.student_id, s.name, s.course
+               order by amount desc limit 20"""
+        ).fetchall()
+        due_soon = conn.execute(
+            """select s.student_id, s.name, s.course, min(v.due_date) as due_date,
+                      sum(v.remaining) as amount
+               from vw_term_status v join vw_enrollment_summary s on s.enrollment_id = v.enrollment_id
+               where v.status = 'Due' and s.student_status = 'Active'
+               group by s.student_id, s.name, s.course
+               order by due_date limit 20"""
+        ).fetchall()
+    rate = round(float(totals["collected"]) * 100 / float(totals["total_fee"])) if totals["total_fee"] else 0
+    return {
+        **totals,
+        "collection_rate": rate,
+        "left_students_unpaid": left_unpaid,
+        "monthly_collections": monthly,
+        "courses": courses,
+        "overdue": overdue,
+        "due_next_15_days": due_soon,
+    }

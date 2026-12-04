@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SkillKhata</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#0f1b2d;--text:#1b2536;--muted:#66728b;--line:#e4e8f0;--bg:#f4f6fb;--card:#fff;
+  --brand:#1e3a8a;--brand2:#2f55c9;--gold:#c8a24a;
+  --ok:#14804a;--okbg:#e2f4EA;--warn:#98600a;--warnbg:#fff1d6;--bad:#c0322a;--badbg:#fde8e6;--gray:#eef1f6;
+  --shadow:0 1px 2px rgba(15,27,45,.04),0 8px 24px rgba(15,27,45,.06);
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;font:14.5px/1.55 Inter,"Segoe UI",system-ui,sans-serif;color:var(--text);background:var(--bg)}
+svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* layout */
+.shell{display:flex;min-height:100vh}
+aside{width:248px;flex:none;position:sticky;top:0;height:100vh;display:flex;flex-direction:column;padding:22px 14px;color:#fff;
+  background:linear-gradient(180deg,#0f1b2d 0%,#14264a 100%)}
+aside:empty{display:none}
+.brand{display:flex;align-items:center;gap:12px;padding:0 8px 22px;margin-bottom:10px;border-bottom:1px solid #ffffff1c}
+.mark{width:38px;height:38px;border-radius:11px;background:linear-gradient(135deg,#e6c46d,#b88c2d);color:#1a1405;font-weight:700;font-size:17px;display:grid;place-items:center}
+.brand b{display:block;font-size:16px;font-weight:650;letter-spacing:.2px}
+.brand small{color:#ffffff88;font-size:12px}
+nav{display:flex;flex-direction:column;gap:4px;margin-top:8px}
+nav button{display:flex;align-items:center;justify-content:flex-start;width:100%;gap:12px;background:transparent;color:#ffffffb8;border:none;border-radius:10px;padding:11px 12px;text-align:left;font-weight:500;position:relative;height:auto}
+nav button:hover{background:#ffffff12;color:#fff}
+nav button.on{background:#ffffff1c;color:#fff}
+nav button.on::before{content:"";position:absolute;left:-14px;top:9px;bottom:9px;width:4px;border-radius:0 4px 4px 0;background:var(--gold)}
+.who{margin-top:auto;border-top:1px solid #ffffff1c;padding-top:16px}
+.who .u{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.avatar{width:36px;height:36px;border-radius:50%;background:#ffffff1f;display:grid;place-items:center;font-weight:600}
+.who b{display:block;font-weight:600;font-size:13.5px;line-height:1.2}
+.who small{color:#ffffff88;font-size:12px}
+.who button{width:100%;background:transparent;color:#fff;border:1px solid #ffffff3d;height:38px}
+.who button:hover{background:#ffffff14}
+main{flex:1;min-width:0;padding:30px 40px 60px}
+.wrap{max-width:1500px}
+.pagehead{margin-bottom:22px}
+.pagehead h1{margin:0;font-size:26px;font-weight:650;letter-spacing:-.3px}
+.pagehead p{margin:2px 0 0;color:var(--muted)}
+
+/* surfaces */
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px;margin-bottom:18px;box-shadow:var(--shadow)}
+.card h2{font-size:16px;font-weight:600;margin:0 0 14px}
+.head{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;align-items:center}
+.muted{color:var(--muted);font-size:13px}
+.err{color:var(--bad);font-size:13px;min-height:20px;margin:8px 0 0}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:18px}
+.two>.card{margin-bottom:0}
+.split{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr);gap:18px;align-items:start}
+
+/* metrics */
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px;margin-bottom:18px}
+.metric{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px;box-shadow:var(--shadow);position:relative;overflow:hidden}
+.metric::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--c,var(--brand2))}
+.metric small{display:block;color:var(--muted);font-size:12px;font-weight:500;text-transform:uppercase;letter-spacing:.06em}
+.metric b{display:block;font-size:26px;font-weight:650;margin-top:4px;font-variant-numeric:tabular-nums;letter-spacing:-.4px}
+.m-blue{--c:#2f55c9}.m-green{--c:#14804a}.m-red{--c:#c0322a}.m-gold{--c:#c8a24a}
+
+/* form controls */
+label{display:block;font-size:12.5px;font-weight:500;color:var(--muted);margin-bottom:6px}
+input,select{font:inherit;color:var(--text);height:44px;padding:0 13px;width:100%;border:1px solid #d6dce8;border-radius:10px;background:#fff;transition:border-color .15s,box-shadow .15s}
+input::placeholder{color:#a3adc0}
+input:focus,select:focus{outline:none;border-color:var(--brand2);box-shadow:0 0 0 4px rgba(47,85,201,.13)}
+button{font:inherit;font-weight:500;height:44px;padding:0 20px;border-radius:10px;border:1px solid #d6dce8;background:#fff;color:var(--text);cursor:pointer;transition:transform .12s,box-shadow .12s,background .12s;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+button:hover{background:#f6f8fc}
+button:active{transform:translateY(1px)}
+button:focus-visible{outline:none;box-shadow:0 0 0 4px rgba(47,85,201,.2)}
+button.primary{background:linear-gradient(135deg,#2f55c9,#1e3a8a);border-color:#1e3a8a;color:#fff;box-shadow:0 6px 16px rgba(30,58,138,.28)}
+button.primary:hover{filter:brightness(1.07);background:linear-gradient(135deg,#2f55c9,#1e3a8a)}
+button.danger{color:var(--bad);border-color:#efc3bf}
+button.danger:hover{background:var(--badbg)}
+.sec{grid-column:1/-1;font-size:12px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;color:var(--brand);margin-top:6px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.sec:first-child{margin-top:0}
+.fgrid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:18px}
+.s2{grid-column:span 2}.s3{grid-column:span 3}.s6{grid-column:1/-1}
+.actions{display:flex;gap:10px;margin-top:22px;flex-wrap:wrap}
+.bar{display:flex;gap:14px;flex-wrap:wrap;align-items:end}
+.bar>div{flex:1;min-width:150px}
+.bar>button{flex:none}
+
+/* tables */
+.tablewrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;color:var(--muted);font-weight:600;font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;padding:10px 14px;border-bottom:1px solid var(--line);white-space:nowrap;background:#fafbfd}
+td{padding:13px 14px;border-bottom:1px solid #eef1f6;white-space:nowrap}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+tbody tr:last-child td{border-bottom:none}
+tr.click:hover{background:#f4f7fe;cursor:pointer}
+tfoot td{font-weight:600;background:#fafbfd;border-top:1px solid var(--line);border-bottom:none}
+.sub{display:block;color:var(--muted);font-size:12px}
+.tag{display:inline-flex;align-items:center;gap:6px;padding:3px 11px;border-radius:999px;font-size:12px;font-weight:600}
+.tag::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.Paid,.Active,.Completed{background:var(--okbg);color:var(--ok)}
+.Due,.Partial{background:var(--warnbg);color:var(--warn)}
+.Overdue{background:var(--badbg);color:var(--bad)}
+.Upcoming,.Cancelled,.Left{background:var(--gray);color:var(--muted)}
+.neg{color:var(--bad)}.pos{color:var(--ok)}
+.filters{display:grid;grid-template-columns:minmax(220px,2fr) 1fr 1fr;gap:14px;margin-bottom:16px}
+.empty{color:var(--muted);padding:18px 4px;text-align:center}
+.notice{background:var(--okbg);color:var(--ok);border-color:#bfe3cf;font-weight:500}
+
+/* chart */
+.chart{display:flex;align-items:end;gap:14px;height:190px;padding-top:8px}
+.chart div{flex:1;text-align:center;font-size:12px;color:var(--muted);display:flex;flex-direction:column;justify-content:end;height:100%;gap:4px}
+.chart span{display:block;background:linear-gradient(180deg,#4468d8,#1e3a8a);border-radius:8px 8px 3px 3px;min-height:3px}
+.chart em{font-style:normal;color:var(--text);font-size:11.5px;font-weight:500}
+.prog{height:8px;background:var(--gray);border-radius:6px;min-width:110px;margin-bottom:4px}
+.prog i{display:block;height:100%;background:linear-gradient(90deg,#1c9a5c,#14804a);border-radius:6px}
+
+/* preview */
+.help{display:block;color:var(--muted);font-size:12px;margin-top:6px}
+.prevtop{display:flex;gap:26px;margin-bottom:14px}
+.prevtop small{display:block;color:var(--muted);font-size:12px}
+.prevtop b{font-size:20px;font-weight:650;font-variant-numeric:tabular-nums}
+.prevcard{position:sticky;top:24px}
+
+/* login */
+.loginwrap{min-height:calc(100vh - 60px);display:grid;place-items:center}
+.login{width:100%;max-width:410px;padding:34px;margin:0}
+.login .mark{margin-bottom:16px;width:46px;height:46px;font-size:20px}
+.login h1{font-size:23px;margin:0 0 4px;font-weight:650}
+.hint{background:var(--bg);border-radius:10px;padding:12px 14px;font-size:12.5px;color:var(--muted);margin-top:18px}
+
+.logo{display:block;flex:none;border-radius:13px;box-shadow:0 4px 14px rgba(0,0,0,.25)}
+body.auth main{padding:0}
+body.auth .wrap{max-width:none}
+.auth-grid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);min-height:100vh}
+.auth-art{background:radial-gradient(circle at 18% 8%,#223f82 0,transparent 55%),linear-gradient(160deg,#0f1b2d,#14264a);color:#fff;padding:48px 56px;display:flex;flex-direction:column;justify-content:space-between;gap:40px}
+.auth-brand{display:flex;align-items:center;gap:14px}
+.auth-brand b{display:block;font-size:23px;font-weight:650;letter-spacing:.2px}
+.auth-brand small{color:#ffffff88;font-size:13px}
+.auth-art h2{font-size:32px;line-height:1.22;font-weight:650;letter-spacing:-.5px;margin:0 0 26px;max-width:430px}
+.auth-art ul{list-style:none;padding:0;margin:0;display:grid;gap:15px;color:#ffffffd0}
+.auth-art li{display:flex;gap:12px;align-items:center}
+.auth-art li svg{color:var(--gold);stroke-width:2.4}
+.auth-art>small{color:#ffffff66}
+.auth-form{display:grid;place-items:center;padding:32px;background:var(--bg)}
+.auth-card{width:100%;max-width:400px}
+.auth-card h1{font-size:26px;font-weight:650;margin:0 0 4px;letter-spacing:-.3px}
+.auth-logo-m{display:none;margin-bottom:18px}
+@media(max-width:900px){.auth-grid{grid-template-columns:1fr}.auth-art{display:none}.auth-logo-m{display:block}}
+@media(max-width:1100px){.split{grid-template-columns:1fr}.prevcard{position:static}}
+@media(max-width:900px){
+  .shell{flex-direction:column}
+  aside{width:100%;height:auto;position:static;padding:12px 14px;flex-direction:row;flex-wrap:wrap;align-items:center;gap:8px}
+  .brand{border:none;padding:0;margin:0}
+  nav{flex-direction:row;flex-wrap:wrap;margin:0}
+  nav button.on::before{display:none}
+  .who{margin:0 0 0 auto;border:none;padding:0;display:flex;align-items:center;gap:10px}
+  .who .u{margin:0}.who button{width:auto}
+  main{padding:18px 16px 40px}
+  .filters{grid-template-columns:1fr}
+  .fgrid{grid-template-columns:repeat(2,minmax(0,1fr))}.s2,.s3{grid-column:span 2}
+  .two{grid-template-columns:1fr}
+}
+@media print{aside,.noprint,#ph{display:none!important}body{background:#fff}.card,.metric{box-shadow:none}main{padding:0}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside id="top"></aside>
+  <main><div class="wrap"><div id="ph"></div><div id="app"></div></div></main>
+</div>
+
+<script>
+const KEY = 'fee_manager_demo_v2';
+const USERS = {
+  owner:   {pass: 'owner123',   role: 'Owner'},
+  manager: {pass: 'manager123', role: 'Manager'},
+  staff:   {pass: 'staff123',   role: 'Staff'}
+};
+const ICONS = {
+  dashboard: '<svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>',
+  enroll:    '<svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21c0-3.9 3.1-7 7-7s7 3.1 7 7"/><path d="M19 8v6M16 11h6"/></svg>',
+  payments:  '<svg class="i" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M2 10h20"/><path d="M6 15h4"/></svg>',
+  reports:   '<svg class="i" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5"/><path d="M9 17v-3M12 17v-5M15 17v-2"/></svg>'
+};
+const BRAND = {name: 'SkillKhata', sub: 'For institutes', tagline: 'Enrollment and fee management for institutes'};
+let _lg = 0;
+const LOGO = (size = 40) => { const g = 'lg' + (_lg++); return `<svg class="logo" width="${size}" height="${size}" viewBox="0 0 48 48" role="img" aria-label="${BRAND.name} logo"><defs><linearGradient id="${g}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e9c874"/><stop offset="1" stop-color="#b58a2b"/></linearGradient></defs><rect width="48" height="48" rx="13" fill="url(#${g})"/><path d="M9 15.5c5.2-1.9 10.6-1.4 15 1.6v18.4c-4.4-2.6-9.8-3-15-1.2z" fill="#0f1b2d"/><path d="M39 15.5c-5.2-1.9-10.6-1.4-15 1.6v18.4c4.4-2.6 9.8-3 15-1.2z" fill="#1b3262"/><path d="M28.5 24.5l3.4 3.4 6-7" fill="none" stroke="#e9c874" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`; };
+const TICK = '<svg class="i" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg>';
+(function () {
+  document.title = BRAND.name;
+  const f = document.createElement('link'); f.rel = 'icon';
+  f.href = 'data:image/svg+xml,' + encodeURIComponent(LOGO(64).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '));
+  document.head.appendChild(f);
+})();
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = n => '₹' + Number(n).toLocaleString('en-IN');
+const P = d => typeof d === 'string' ? new Date(d + 'T00:00:00') : new Date(d);
+const iso = d => { const x = P(d); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
+const today = () => iso(new Date());
+const addDays = (d, n) => { const x = P(d); x.setDate(x.getDate() + n); return iso(x); };
+const addMonths = (d, m) => { const x = P(d); x.setMonth(x.getMonth() + m); return iso(x); };
+const showDate = d => P(d).toLocaleDateString('en-GB', {day: '2-digit', month: 'short', year: 'numeric'});
+
+let db = JSON.parse(localStorage.getItem(KEY) || 'null');
+let user = sessionStorage.getItem('fee_user');
+let tab = 'dashboard';
+let lastMsg = '';
+
+const canSeeDashboard = () => user && USERS[user].role !== 'Staff';
+const canDeactivate = () => user && USERS[user].role !== 'Staff';
+
+function makeSchedule(total, terms, interval, joined) {
+  const each = Math.floor(total / terms), list = [];
+  for (let i = 0; i < terms; i++) {
+    list.push({term: i + 1, due: addMonths(joined, i * interval), amount: i === terms - 1 ? total - each * (terms - 1) : each});
+  }
+  return list;
+}
+function newStudent(name, phone, course, total, terms, interval, joined) {
+  return {id: 'STU-' + String(db.nextId++).padStart(4, '0'), name, phone, course, total, joined,
+          status: 'Active', leftDate: null, leftReason: null, deactivatedBy: null,
+          schedule: makeSchedule(total, terms, interval, joined), payments: []};
+}
+function pay(s, amount, mode, date, by) {
+  s.payments.push({date, receipt: 'R-' + db.nextReceipt++, mode, amount, by: by || 'seed'});
+}
+function seed() {
+  db = {nextId: 1, nextReceipt: 1001, students: []};
+  const t = today();
+  const a = newStudent('Ravi Kumar', '98765 43210', 'Full Stack Development', 60000, 4, 2, addMonths(t, -5));
+  pay(a, 15000, 'UPI', a.joined); pay(a, 15000, 'Cash', addMonths(a.joined, 2));
+  const b = newStudent('Anitha S', '98411 22334', 'Data Analytics', 45000, 3, 1, addMonths(t, -3));
+  pay(b, 15000, 'UPI', b.joined); pay(b, 15000, 'UPI', addMonths(b.joined, 1)); pay(b, 15000, 'Card', addMonths(b.joined, 2));
+  const c = newStudent('Suresh M', '97890 55667', 'Full Stack Development', 60000, 4, 3, addMonths(t, -7));
+  pay(c, 15000, 'Cash', c.joined);
+  const d = newStudent('Meena R', '99620 11880', 'Digital Marketing', 30000, 2, 2, addMonths(t, -6));
+  pay(d, 15000, 'UPI', d.joined);
+  d.status = 'Left'; d.leftDate = addMonths(t, -3); d.leftReason = 'Shifted to another city'; d.deactivatedBy = 'manager';
+  const e = newStudent('Karthik V', '90030 77412', 'Data Analytics', 45000, 3, 1, addDays(t, -10));
+  pay(e, 15000, 'UPI', e.joined);
+  db.students.push(a, b, c, d, e);
+  save();
+}
+function save() { localStorage.setItem(KEY, JSON.stringify(db)); }
+if (!db) seed();
+
+const paidOf = s => s.payments.reduce((x, p) => x + p.amount, 0);
+const balanceOf = s => s.total - paidOf(s);
+
+function termRows(s) {
+  const paid = paidOf(s); let cum = 0;
+  return s.schedule.map(t => {
+    const prev = cum; cum += t.amount; let st;
+    if (paid >= cum) st = 'Paid';
+    else if (s.status === 'Left') st = 'Cancelled';
+    else if (t.due < today()) st = 'Overdue';
+    else if (paid > prev) st = 'Partial';
+    else if (t.due <= addDays(today(), 15)) st = 'Due';
+    else st = 'Upcoming';
+    return {...t, status: st, remaining: Math.min(t.amount, cum - paid)};
+  });
+}
+function nextDue(s) {
+  if (s.status === 'Left') return null;
+  return termRows(s).find(t => t.status !== 'Paid') || null;
+}
+
+function setHead(title, sub) {
+  $('ph').innerHTML = `<div class="pagehead"><h1>${esc(title)}</h1><p>${esc(sub)}</p></div>`;
+}
+
+function login() {
+  const u = $('lu').value.trim().toLowerCase(), p = $('lp').value;
+  if (!USERS[u] || USERS[u].pass !== p) { $('lerr').textContent = 'Wrong username or password.'; return; }
+  user = u; sessionStorage.setItem('fee_user', u);
+  tab = canSeeDashboard() ? 'dashboard' : 'enroll';
+  render();
+}
+function logout() { sessionStorage.removeItem('fee_user'); user = null; render(); }
+
+function render() {
+  document.body.classList.toggle('auth', !user);
+  if (!user) {
+    $('top').innerHTML = ''; $('ph').innerHTML = '';
+    $('app').innerHTML = `
+    <div class="auth-grid">
+      <section class="auth-art">
+        <div class="auth-brand">${LOGO(52)}<div><b>${BRAND.name}</b><small>${BRAND.sub}</small></div></div>
+        <div>
+          <h2>${BRAND.tagline}</h2>
+          <ul>
+            <li>${TICK}Term-wise installments with automatic due dates</li>
+            <li>${TICK}Instant receipts and a date-wise payment history</li>
+            <li>${TICK}Student-wise and all-students fee reports</li>
+          </ul>
+        </div>
+        <small>&copy; ${new Date().getFullYear()} ${BRAND.name}</small>
+      </section>
+      <section class="auth-form">
+        <div class="auth-card">
+          <div class="auth-logo-m">${LOGO(46)}</div>
+          <h1>Welcome back</h1>
+          <div class="muted" style="margin-bottom:26px">Sign in to ${BRAND.name}</div>
+          <label>Username</label><input id="lu" autocomplete="username" onkeydown="if(event.key==='Enter')$('lp').focus()">
+          <div style="height:16px"></div>
+          <label>Password</label><input id="lp" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')login()">
+          <div class="err" id="lerr"></div>
+          <button class="primary" style="width:100%;margin-top:6px" onclick="login()">Sign in</button>
+          <div class="hint">Demo logins: owner / owner123, manager / manager123, staff / staff123. This is a local preview only. The real app will use Supabase Auth.</div>
+        </div>
+      </section>
+    </div>`;
+    return;
+  }
+  const tabs = [];
+  if (canSeeDashboard()) tabs.push(['dashboard', 'Dashboard']);
+  tabs.push(['enroll', 'Enroll'], ['payments', 'Payments'], ['reports', 'Reports']);
+  $('top').innerHTML = `
+    <div class="brand">${LOGO(40)}<div><b>${BRAND.name}</b><small>${BRAND.sub}</small></div></div>
+    <nav>${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" onclick="go('${k}')">${ICONS[k]}${l}</button>`).join('')}</nav>
+    <div class="who"><div class="u"><div class="avatar">${esc(user[0].toUpperCase())}</div><div><b>${esc(user)}</b><small>${USERS[user].role}</small></div></div>
+      <button onclick="logout()">Sign out</button></div>`;
+  if (tab === 'dashboard' && canSeeDashboard()) showDashboard();
+  else if (tab === 'enroll') showAdd();
+  else if (tab === 'payments') showPayments();
+  else showList();
+}
+function go(t) { tab = t; render(); }
+
+function showDashboard() {
+  setHead('Dashboard', 'Fee collection overview · ' + new Date().toLocaleDateString('en-GB', {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'}));
+  const act = db.students.filter(s => s.status === 'Active'), left = db.students.filter(s => s.status === 'Left');
+  const fee = act.reduce((x, s) => x + s.total, 0), got = act.reduce((x, s) => x + paidOf(s), 0), out = fee - got;
+  const rate = fee ? Math.round(got * 100 / fee) : 0;
+  const recover = left.reduce((x, s) => x + balanceOf(s), 0);
+
+  const overdue = [], soon = [];
+  act.forEach(s => {
+    const rows = termRows(s), od = rows.filter(t => t.status === 'Overdue'), du = rows.filter(t => t.status === 'Due');
+    if (od.length) overdue.push({s, amt: od.reduce((x, t) => x + t.remaining, 0), since: od[0].due});
+    if (du.length) soon.push({s, amt: du[0].remaining, due: du[0].due});
+  });
+  overdue.sort((a, b) => b.amt - a.amt); soon.sort((a, b) => a.due < b.due ? -1 : 1);
+
+  const months = [];
+  for (let i = 5; i >= 0; i--) {
+    const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - i);
+    const key = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+    months.push({key, label: d.toLocaleString('en-GB', {month: 'short'}), sum: 0});
+  }
+  db.students.forEach(s => s.payments.forEach(p => { const m = months.find(x => x.key === p.date.slice(0, 7)); if (m) m.sum += p.amount; }));
+  const max = Math.max(1, ...months.map(m => m.sum));
+
+  const courses = {};
+  act.forEach(s => { const c = courses[s.course] = courses[s.course] || {n: 0, fee: 0, got: 0}; c.n++; c.fee += s.total; c.got += paidOf(s); });
+
+  $('app').innerHTML = `
+  <div class="metrics">
+    <div class="metric m-blue"><small>Active students</small><b>${act.length}</b></div>
+    <div class="metric m-green"><small>Collected</small><b class="pos">${fmt(got)}</b></div>
+    <div class="metric m-red"><small>Outstanding</small><b class="neg">${fmt(out)}</b></div>
+    <div class="metric m-gold"><small>Collection rate</small><b>${rate}%</b></div>
+  </div>
+  <div class="two" style="margin-bottom:18px">
+    <div class="card"><h2>Collections, last 6 months</h2>
+      <div class="chart">${months.map(m => `<div><em>${m.sum ? fmt(m.sum) : ''}</em><span style="height:${Math.round(m.sum * 100 / max)}%"></span>${m.label}</div>`).join('')}</div></div>
+    <div class="card"><h2>Course-wise collection</h2><div class="tablewrap"><table>
+      <thead><tr><th>Course</th><th class="n">Students</th><th>Collected</th></tr></thead><tbody>
+      ${Object.entries(courses).map(([k, c]) => `<tr><td>${esc(k)}</td><td class="n">${c.n}</td>
+        <td><div class="prog"><i style="width:${Math.round(c.got * 100 / c.fee)}%"></i></div><span class="muted">${fmt(c.got)} of ${fmt(c.fee)}</span></td></tr>`).join('')
+        || '<tr><td colspan="3" class="empty">No active students.</td></tr>'}
+      </tbody></table></div></div>
+  </div>
+  <div class="two" style="margin-bottom:18px">
+    <div class="card"><h2>Overdue payments</h2><div class="tablewrap"><table>
+      <thead><tr><th>Student</th><th>Overdue since</th><th class="n">Amount</th></tr></thead><tbody>
+      ${overdue.map(o => `<tr class="click" onclick="showDetail('${o.s.id}')"><td>${esc(o.s.name)}<span class="sub">${esc(o.s.course)}</span></td>
+        <td>${showDate(o.since)}</td><td class="n neg">${fmt(o.amt)}</td></tr>`).join('')
+        || '<tr><td colspan="3" class="empty">No overdue payments.</td></tr>'}
+      </tbody></table></div></div>
+    <div class="card"><h2>Due in the next 15 days</h2><div class="tablewrap"><table>
+      <thead><tr><th>Student</th><th>Due date</th><th class="n">Amount</th></tr></thead><tbody>
+      ${soon.map(o => `<tr class="click" onclick="showDetail('${o.s.id}')"><td>${esc(o.s.name)}<span class="sub">${esc(o.s.course)}</span></td>
+        <td>${showDate(o.due)}</td><td class="n">${fmt(o.amt)}</td></tr>`).join('')
+        || '<tr><td colspan="3" class="empty">Nothing due in the next 15 days.</td></tr>'}
+      </tbody></table></div></div>
+  </div>
+  <div class="card"><span class="muted">Students who left: <b>${left.length}</b> &nbsp;·&nbsp; Unpaid by them (pending recovery): <b>${fmt(recover)}</b></span></div>`;
+}
+
+function showList() {
+  setHead('Reports', 'All students, fees paid and balance. Click a student for the full report.');
+  $('app').innerHTML = `
+  <div class="card">
+    <div class="head" style="margin-bottom:16px"><h2 style="margin:0">All students report</h2>
+      <button class="noprint" onclick="exportCsv()">Export CSV</button></div>
+    <div class="filters noprint">
+      <div><label>Search</label><input id="q" placeholder="Name or course" oninput="drawRows()"></div>
+      <div><label>Status</label><select id="st" onchange="drawRows()">
+        <option value="Active">Active</option><option value="Left">Left</option><option value="All">All</option></select></div>
+      <div><label>Fees</label><select id="pf" onchange="drawRows()">
+        <option value="all">All</option><option value="pending">Balance pending</option></select></div>
+    </div>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Student</th><th>Course</th><th>Status</th><th class="n">Total fee</th><th class="n">Paid</th><th class="n">Balance</th><th>Next due</th></tr></thead>
+      <tbody id="rows"></tbody><tfoot id="foot"></tfoot></table></div>
+  </div>`;
+  drawRows();
+}
+function filtered() {
+  const q = ($('q').value || '').toLowerCase(), st = $('st').value, pf = $('pf').value;
+  return db.students.filter(s =>
+    (st === 'All' || s.status === st) &&
+    (!q || (s.name + s.course).toLowerCase().includes(q)) &&
+    (pf === 'all' || balanceOf(s) > 0));
+}
+function drawRows() {
+  const list = filtered(); let T = 0, Pd = 0, B = 0;
+  $('rows').innerHTML = list.map(s => {
+    T += s.total; Pd += paidOf(s); B += balanceOf(s);
+    const nd = nextDue(s), bal = balanceOf(s);
+    return `<tr class="click" onclick="showDetail('${s.id}')">
+      <td>${esc(s.name)}<span class="sub">${s.id}</span></td><td>${esc(s.course)}</td>
+      <td><span class="tag ${s.status}">${s.status}</span></td>
+      <td class="n">${fmt(s.total)}</td><td class="n">${fmt(paidOf(s))}</td>
+      <td class="n ${bal > 0 ? 'neg' : 'pos'}">${fmt(bal)}</td>
+      <td>${nd ? showDate(nd.due) : '-'}</td></tr>`;
+  }).join('') || '<tr><td colspan="7" class="empty">No students match these filters.</td></tr>';
+  $('foot').innerHTML = `<tr><td colspan="3">Total (${list.length} students)</td>
+    <td class="n">${fmt(T)}</td><td class="n">${fmt(Pd)}</td><td class="n">${fmt(B)}</td><td></td></tr>`;
+}
+function exportCsv() {
+  const rows = [['ID','Name','Phone','Email','Course','Status','Total','Paid','Balance']];
+  filtered().forEach(s => rows.push([s.id, s.name, s.phone, s.email || '', s.course, s.status, s.total, paidOf(s), balanceOf(s)]));
+  const csv = rows.map(r => r.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], {type: 'text/csv'}));
+  a.download = 'students-fee-report.csv'; a.click();
+}
+
+function showDetail(id) {
+  const s = db.students.find(x => x.id === id), bal = balanceOf(s), nd = nextDue(s), rows = termRows(s);
+  const left = s.status === 'Left';
+  setHead('Student report', s.id + ' · ' + s.course);
+  $('app').innerHTML = `
+  <div class="card">
+    <div class="head">
+      <div style="display:flex;align-items:center;gap:14px">
+        <div class="avatar" style="background:var(--brand);color:#fff;width:48px;height:48px;font-size:18px">${esc(s.name[0].toUpperCase())}</div>
+        <div><div style="font-size:19px;font-weight:650">${esc(s.name)} <span class="tag ${s.status}" style="vertical-align:2px">${s.status}</span></div>
+          <div class="muted">${esc(s.phone)}${s.email ? ' · ' + esc(s.email) : ''} · Joined ${showDate(s.joined)}</div>
+          ${left ? `<div class="muted">Left on ${showDate(s.leftDate)}: ${esc(s.leftReason)} (by ${esc(s.deactivatedBy)})</div>` : ''}</div>
+      </div>
+      <div class="noprint" style="display:flex;gap:8px;flex-wrap:wrap">
+        <button onclick="go('reports')">Back</button>
+        <button onclick="window.print()">Print / save PDF</button>
+        ${canDeactivate() ? (left ? `<button onclick="reactivate('${s.id}')">Reactivate</button>`
+                                  : `<button class="danger" onclick="deactivate('${s.id}')">Deactivate</button>`) : ''}
+      </div>
+    </div>
+  </div>
+  <div class="metrics">
+    <div class="metric m-blue"><small>Total fee</small><b>${fmt(s.total)}</b></div>
+    <div class="metric m-green"><small>Paid</small><b class="pos">${fmt(paidOf(s))}</b></div>
+    <div class="metric m-red"><small>${left ? 'Unpaid (pending recovery)' : 'Balance'}</small><b class="${bal > 0 ? 'neg' : 'pos'}">${fmt(bal)}</b></div>
+    <div class="metric m-gold"><small>Next due</small><b>${nd ? showDate(nd.due) : '-'}</b></div>
+  </div>
+  <div class="two" style="margin-bottom:18px">
+    <div class="card"><h2>Installment schedule</h2><div class="tablewrap"><table>
+      <thead><tr><th>Term</th><th>Due date</th><th class="n">Amount</th><th>Status</th></tr></thead><tbody>
+      ${rows.map(t => `<tr><td>${t.term}</td><td>${showDate(t.due)}</td><td class="n">${fmt(t.amount)}</td>
+        <td><span class="tag ${t.status}">${t.status}</span></td></tr>`).join('')}
+      </tbody></table></div></div>
+    <div class="card"><h2>Payment history</h2><div class="tablewrap"><table>
+      <thead><tr><th>Date</th><th>Receipt</th><th>Mode</th><th class="n">Amount</th></tr></thead><tbody>
+      ${s.payments.map(p => `<tr><td>${showDate(p.date)}</td><td>${p.receipt}</td><td>${p.mode}</td><td class="n">${fmt(p.amount)}</td></tr>`).join('')
+        || '<tr><td colspan="4" class="empty">No payments yet.</td></tr>'}
+      </tbody></table></div></div>
+  </div>
+  ${left || bal <= 0 ? '' : `
+  <div class="card noprint"><h2>Record payment</h2>
+    <div class="bar">
+      <div><label>Amount (₹)</label><input id="amt" type="number" min="1" value="${nd ? nd.remaining : bal}"></div>
+      <div><label>Mode</label><select id="mode"><option>UPI</option><option>Cash</option><option>Card</option><option>Bank transfer</option></select></div>
+      <div><label>Payment date</label><input id="pdate" type="date" value="${today()}"></div>
+      <button class="primary" onclick="addPayment('${s.id}')">Save payment</button>
+    </div><div class="err" id="err"></div></div>`}`;
+}
+function addPayment(id) {
+  const s = db.students.find(x => x.id === id), amt = Number($('amt').value), date = $('pdate').value;
+  if (!(amt > 0)) { $('err').textContent = 'Enter an amount greater than 0.'; return; }
+  if (amt > balanceOf(s)) { $('err').textContent = 'Amount is more than the balance of ' + fmt(balanceOf(s)) + '.'; return; }
+  if (!date) { $('err').textContent = 'Choose a payment date.'; return; }
+  pay(s, amt, $('mode').value, date, user); save(); showDetail(id);
+}
+function deactivate(id) {
+  if (!canDeactivate()) return;
+  const s = db.students.find(x => x.id === id);
+  const reason = prompt('Reason for leaving (for example, discontinued or relocated):');
+  if (reason === null) return;
+  s.status = 'Left'; s.leftDate = today(); s.leftReason = reason.trim() || 'Not stated'; s.deactivatedBy = user;
+  save(); showDetail(id);
+}
+function reactivate(id) {
+  if (!canDeactivate()) return;
+  const s = db.students.find(x => x.id === id);
+  s.status = 'Active'; s.leftDate = null; s.leftReason = null; s.deactivatedBy = null; save(); showDetail(id);
+}
+
+function showPayments(sel) {
+  setHead('Payments', 'Record a fee payment. It is applied to the earliest unpaid term first.');
+  const list = db.students.filter(s => s.status === 'Active' && balanceOf(s) > 0);
+  if (!sel || !list.some(s => s.id === sel)) sel = list[0] && list[0].id;
+  const msg = lastMsg; lastMsg = '';
+  $('app').innerHTML = `
+  ${msg ? `<div class="card notice">${esc(msg)}</div>` : ''}
+  <div class="card"><h2>Record payment</h2>
+  ${list.length ? `
+    <div style="max-width:520px;margin-bottom:20px"><label>Student</label>
+      <select id="ps" onchange="showPayments(this.value)">
+      ${list.map(s => `<option value="${s.id}" ${s.id === sel ? 'selected' : ''}>${esc(s.name)} (${s.id}), balance ${fmt(balanceOf(s))}</option>`).join('')}
+      </select></div>
+    <div id="pbox"></div>`
+  : '<div class="empty">No active students with a balance.</div>'}
+  </div>`;
+  if (list.length) drawPayBox(sel);
+}
+function drawPayBox(id) {
+  const s = db.students.find(x => x.id === id), rows = termRows(s), nd = nextDue(s);
+  $('pbox').innerHTML = `
+  <div class="metrics">
+    <div class="metric m-blue"><small>Total fee</small><b>${fmt(s.total)}</b></div>
+    <div class="metric m-green"><small>Paid so far</small><b class="pos">${fmt(paidOf(s))}</b></div>
+    <div class="metric m-red"><small>Balance</small><b class="neg">${fmt(balanceOf(s))}</b></div>
+    <div class="metric m-gold"><small>Next term</small><b>${nd ? 'Term ' + nd.term : '-'}</b></div>
+  </div>
+  <div class="tablewrap" style="margin-bottom:22px"><table>
+    <thead><tr><th>Term</th><th>Due date</th><th class="n">Amount</th><th class="n">Still to pay</th><th>Status</th></tr></thead><tbody>
+    ${rows.map(t => `<tr><td>${t.term}</td><td>${showDate(t.due)}</td><td class="n">${fmt(t.amount)}</td>
+      <td class="n">${t.status === 'Paid' ? '-' : fmt(t.remaining)}</td><td><span class="tag ${t.status}">${t.status}</span></td></tr>`).join('')}
+    </tbody></table></div>
+  <div class="bar">
+    <div><label>Amount (₹)</label><input id="amt" type="number" min="1" value="${nd ? nd.remaining : balanceOf(s)}"></div>
+    <div><label>Mode</label><select id="mode"><option>UPI</option><option>Cash</option><option>Card</option><option>Bank transfer</option></select></div>
+    <div><label>Payment date</label><input id="pdate" type="date" value="${today()}"></div>
+    <button class="primary" onclick="savePayment('${s.id}')">Save payment</button>
+  </div>
+  <div class="err" id="err"></div>`;
+}
+function savePayment(id) {
+  const s = db.students.find(x => x.id === id), amt = Number($('amt').value), date = $('pdate').value;
+  if (!(amt > 0)) { $('err').textContent = 'Enter an amount greater than 0.'; return; }
+  if (amt > balanceOf(s)) { $('err').textContent = 'Amount is more than the balance of ' + fmt(balanceOf(s)) + '.'; return; }
+  if (!date) { $('err').textContent = 'Choose a payment date.'; return; }
+  pay(s, amt, $('mode').value, date, user); save();
+  lastMsg = 'Payment of ' + fmt(amt) + ' saved for ' + s.name + '. Receipt ' + s.payments[s.payments.length - 1].receipt + '. Balance now ' + fmt(balanceOf(s)) + '.';
+  showPayments(id);
+}
+
+function showAdd() {
+  setHead('Enroll student', 'Add a new student and set up the fee installments.');
+  const courses = [...new Set(['Full Stack Development', 'Data Analytics', 'Digital Marketing'].concat(db.students.map(s => s.course)))];
+  $('app').innerHTML = `
+  <div class="split">
+    <div class="card">
+      <div class="fgrid">
+        <div class="sec">Student details</div>
+        <div class="s2"><label>Student name</label><input id="n" placeholder="e.g. Ravi Kumar"></div>
+        <div class="s2"><label>Phone</label><input id="ph" placeholder="e.g. 98765 43210"></div>
+        <div class="s2"><label>Email (Gmail)</label><input id="em" type="email" placeholder="e.g. ravi@gmail.com"></div>
+        <div class="sec">Course and fees</div>
+        <div class="s3"><label>Course</label><input id="co" list="courses" placeholder="Choose or type a course" oninput="drawPreview()">
+          <datalist id="courses">${courses.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
+        <div class="s3"><label>Total fee (₹)</label><input id="tf" type="number" min="1" placeholder="e.g. 60000" oninput="drawPreview()"></div>
+        <div class="s2"><label>Installments</label><input id="nt" type="number" min="1" max="24" value="4" oninput="drawPreview()"><span class="help">How many parts the fee is split into</span></div>
+        <div class="s2"><label>Months between</label><select id="iv" onchange="drawPreview()"><option value="1">Every 1 month</option><option value="2">Every 2 months</option><option value="3" selected>Every 3 months</option></select><span class="help">Gap between two due dates</span></div>
+        <div class="s2"><label>Joining date</label><input id="jd" type="date" value="${today()}" onchange="drawPreview()"><span class="help">First installment is due on this date</span></div>
+      </div>
+      <div class="err" id="err"></div>
+      <div class="actions"><button class="primary" onclick="saveStudent()">Save student</button><button onclick="showAdd()">Clear</button></div>
+    </div>
+    <div class="card prevcard"><h2>Installment preview</h2><div id="prev"></div></div>
+  </div>`;
+  drawPreview();
+}
+function drawPreview() {
+  const total = Number($('tf').value), terms = Number($('nt').value), iv = Number($('iv').value), jd = $('jd').value;
+  if (!(total > 0) || !(terms >= 1) || terms > 24 || !jd) {
+    $('prev').innerHTML = '<div class="empty">Enter the total fee and installments to see the schedule.</div>'; return;
+  }
+  const sc = makeSchedule(total, terms, iv, jd);
+  $('prev').innerHTML = `
+    <div class="prevtop"><div><small>Per installment</small><b>${fmt(sc[0].amount)}</b></div>
+      <div><small>Last due</small><b>${showDate(sc[sc.length - 1].due)}</b></div></div>
+    <div class="tablewrap"><table><thead><tr><th>Term</th><th>Due date</th><th class="n">Amount</th></tr></thead><tbody>
+    ${sc.map(t => `<tr><td>${t.term}</td><td>${showDate(t.due)}</td><td class="n">${fmt(t.amount)}</td></tr>`).join('')}
+    </tbody></table></div>`;
+}
+function saveStudent() {
+  const name = $('n').value.trim(), course = $('co').value.trim(), total = Number($('tf').value),
+        terms = Number($('nt').value), jd = $('jd').value;
+  if (!name) { $('err').textContent = 'Enter the student name.'; return; }
+  if (!course) { $('err').textContent = 'Enter the course.'; return; }
+  if (!(total > 0)) { $('err').textContent = 'Enter the total fee.'; return; }
+  if (!(terms >= 1) || terms > 24 || !jd) { $('err').textContent = 'Check the installments and joining date.'; return; }
+  const email = $('em').value.trim();
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { $('err').textContent = 'Enter a valid email address.'; return; }
+  const s = newStudent(name, $('ph').value.trim(), course, total, terms, Number($('iv').value), jd);
+  s.email = email; db.students.push(s); save(); tab = 'reports'; render(); showDetail(s.id);
+}
+
+render();
+</script>
+</body>
+</html>

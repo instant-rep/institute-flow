@@ -1,0 +1,140 @@
+-- Institute fee manager: run this once in Supabase > SQL Editor.
+
+create sequence if not exists receipt_seq start 1001;
+
+-- Staff accounts. Login itself lives in Supabase Auth; this table holds the role.
+create table profiles (
+  id        uuid primary key references auth.users(id) on delete cascade,
+  full_name text not null,
+  role      text not null check (role in ('owner', 'manager', 'staff')),
+  active    boolean not null default true
+);
+
+create table courses (
+  id          bigint generated always as identity primary key,
+  name        text not null unique,
+  default_fee numeric(12,2),
+  active      boolean not null default true
+);
+
+create table students (
+  id             bigint generated always as identity primary key,
+  name           text not null,
+  phone          text,
+  email          text,
+  guardian_name  text,
+  joined_on      date not null default current_date,
+  status         text not null default 'Active' check (status in ('Active', 'Left')),
+  left_on        date,
+  left_reason    text,
+  deactivated_by uuid references profiles(id),
+  created_by     uuid references profiles(id),
+  created_at     timestamptz not null default now()
+);
+
+create table enrollments (
+  id           bigint generated always as identity primary key,
+  student_id   bigint not null references students(id),
+  course_id    bigint not null references courses(id),
+  total_fee    numeric(12,2) not null check (total_fee > 0),
+  installments int not null check (installments between 1 and 24),
+  start_date   date not null,
+  status       text not null default 'Active' check (status in ('Active', 'Cancelled')),
+  created_at   timestamptz not null default now()
+);
+
+-- One row per term. Never edited after enrollment: the status is worked out in a view.
+create table fee_schedule (
+  id            bigint generated always as identity primary key,
+  enrollment_id bigint not null references enrollments(id) on delete cascade,
+  term_no       int not null,
+  due_date      date not null,
+  amount        numeric(12,2) not null check (amount > 0),
+  unique (enrollment_id, term_no)
+);
+
+-- Every payment is a new row. Rows are never updated or overwritten.
+create table payments (
+  id            bigint generated always as identity primary key,
+  enrollment_id bigint not null references enrollments(id),
+  amount        numeric(12,2) not null check (amount > 0),
+  paid_date     date not null,
+  mode          text not null check (mode in ('UPI', 'Cash', 'Card', 'Bank transfer')),
+  receipt_no    text not null unique default ('R-' || nextval('receipt_seq')::text),
+  received_by   uuid references profiles(id),
+  created_at    timestamptz not null default now()
+);
+
+create index on enrollments (student_id);
+create index on fee_schedule (enrollment_id);
+create index on payments (enrollment_id);
+create index on payments (paid_date);
+create index on students (status);
+
+-- Term status: Paid, Partial, Due (within 15 days), Overdue, Upcoming, Cancelled.
+-- A payment is applied to the earliest unpaid term first.
+create view vw_term_status with (security_invoker = true) as
+with t as (
+  select fs.id, fs.enrollment_id, fs.term_no, fs.due_date, fs.amount,
+         sum(fs.amount) over (partition by fs.enrollment_id order by fs.term_no) as cum_due,
+         coalesce((select sum(p.amount) from payments p
+                   where p.enrollment_id = fs.enrollment_id), 0) as paid_total,
+         e.status as enrollment_status
+  from fee_schedule fs
+  join enrollments e on e.id = fs.enrollment_id
+)
+select id, enrollment_id, term_no, due_date, amount,
+       greatest(0, least(amount, cum_due - paid_total)) as remaining,
+       case
+         when paid_total >= cum_due                 then 'Paid'
+         when enrollment_status = 'Cancelled'       then 'Cancelled'
+         when due_date < current_date               then 'Overdue'
+         when paid_total > cum_due - amount         then 'Partial'
+         when due_date <= current_date + 15         then 'Due'
+         else 'Upcoming'
+       end as status
+from t;
+
+-- One row per enrollment: fee, paid, balance, next due date.
+create view vw_enrollment_summary with (security_invoker = true) as
+select e.id as enrollment_id,
+       s.id as student_id,
+       s.name, s.phone,
+       s.status as student_status,
+       c.name as course,
+       e.status as enrollment_status,
+       e.total_fee,
+       coalesce(sum(p.amount), 0) as paid,
+       e.total_fee - coalesce(sum(p.amount), 0) as balance,
+       (select min(v.due_date) from vw_term_status v
+         where v.enrollment_id = e.id
+           and v.status in ('Overdue', 'Partial', 'Due', 'Upcoming')) as next_due
+from enrollments e
+join students s on s.id = e.student_id
+join courses c  on c.id = e.course_id
+left join payments p on p.enrollment_id = e.id
+group by e.id, s.id, c.id;
+
+-- Security: nobody can read or write through the public Supabase API.
+-- Only this app's backend (which connects with the database password) can.
+alter table profiles     enable row level security;
+alter table courses      enable row level security;
+alter table students     enable row level security;
+alter table enrollments  enable row level security;
+alter table fee_schedule enable row level security;
+alter table payments     enable row level security;
+
+revoke all on all tables    in schema public from anon, authenticated;
+revoke all on all sequences in schema public from anon, authenticated;
+alter default privileges in schema public revoke all on tables    from anon, authenticated;
+alter default privileges in schema public revoke all on sequences from anon, authenticated;
+
+insert into courses (name, default_fee) values
+  ('Full Stack Development', 60000),
+  ('Data Analytics', 45000),
+  ('Digital Marketing', 30000);
+
+-- After this: Supabase > Authentication > Users > Add user (email + password).
+-- Then give that user a role (copy the user's UUID):
+--   insert into profiles (id, full_name, role)
+--   values ('PASTE-USER-UUID', 'Your name', 'owner');
