@@ -34,6 +34,7 @@ function showDashboard() {
     <div class="metric m-gold"><small>Collection rate</small><b>${rate}%</b></div>
   </div>
   ${branchCompare()}
+  ${enquiryDueCard()}
   <div class="two" style="margin-bottom:18px">
     <div class="card"><h2>Collections, last 6 months</h2>
       <div class="chart">${months.map(m => `<div><em>${m.sum ? fmt(m.sum) : ''}</em><span style="height:${Math.round(m.sum * 100 / max)}%"></span>${m.label}</div>`).join('')}</div></div>

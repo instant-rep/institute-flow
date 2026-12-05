@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from backend.auth import ALL_ROLES, User, check_student, in_scope, require
 from backend.config import pool
 from backend.routes.batches import check_batch_for
+from backend.routes.enquiries import mark_joined
 
 router = APIRouter()
 
@@ -32,6 +33,8 @@ class EnrollIn(BaseModel):
     branch_id: Optional[int] = None
     # Optional batch of this branch and course.
     batch_id: Optional[int] = None
+    # The enquiry this student came from; it is marked Joined.
+    enquiry_id: Optional[int] = None
 
 
 def pick_branch(conn, user: User, branch_id: Optional[int]) -> int:
@@ -86,6 +89,8 @@ def enroll(body: EnrollIn, user: User = Depends(require(*ALL_ROLES))):
             raise HTTPException(404, "Course not found.")
         if body.batch_id is not None:
             check_batch_for(conn, body.batch_id, bid, body.course_id)
+        if body.enquiry_id is not None:
+            mark_joined(conn, user, body.enquiry_id, sid)
 
         eid = conn.execute(
             """insert into enrollments (student_id, course_id, total_fee, installments, start_date, batch_id,

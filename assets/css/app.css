@@ -297,3 +297,16 @@ textarea:focus{outline:none;border-color:var(--brand2);box-shadow:0 0 0 4px rgba
 .msel-list label[hidden]{display:none}
 .msel-list input{width:16px;height:16px;margin:0;flex:none}
 @media(max-width:600px){button.wa.sm{padding:0 10px}button.wa.sm span{display:none}}
+/* Enquiries */
+.qnew{background:#e8eefc;color:var(--brand2)}
+.qfol{background:var(--warnbg);color:var(--warn)}
+.qinfo{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px;margin-top:14px;font-size:14px}
+.qinfo small{display:block;color:var(--muted);font-size:12px}
+.qhist{display:flex;flex-direction:column;gap:10px;max-height:240px;overflow-y:auto}
+.qhist>div{border-left:3px solid var(--line);padding:2px 0 2px 10px;font-size:14px}
+.qhist small{display:block;color:var(--muted);font-size:12px;margin-bottom:2px}
+.nbadge{margin-left:auto;background:var(--gold);color:#fff;font-style:normal;font-size:11px;font-weight:700;min-width:20px;height:20px;padding:0 6px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center}
+.scard[onclick]{cursor:pointer}
+@media(max-width:900px){nav button .nbadge{position:absolute;top:2px;left:calc(50% + 6px);margin:0;min-width:16px;height:16px;font-size:10px;padding:0 4px}}
+@media(max-width:600px){.qinfo{grid-template-columns:1fr}}
+@media(max-width:400px){nav button{font-size:10px;letter-spacing:-.2px;padding:6px 0}}

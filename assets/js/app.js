@@ -141,20 +141,21 @@ function render() {
   }
   const tabs = [];
   if (canSeeDashboard()) tabs.push(['dashboard', 'Dashboard']);
-  tabs.push(['students', 'Students'], ['enroll', 'Enroll'], ['payments', 'Payments'], ['reports', 'Reports'], ['settings', 'Settings']);
+  tabs.push(['students', 'Students'], ['enquiries', 'Enquiries'], ['enroll', 'Enroll'], ['payments', 'Payments'], ['reports', 'Reports'], ['settings', 'Settings']);
   $('top').innerHTML = `
     <div class="brand">${LOGO(40)}<b>${BRAND.name}</b></div>
-    <nav>${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" onclick="go('${k}')">${ICONS[k]}${l}</button>`).join('')}</nav>
+    <nav>${tabs.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" onclick="go('${k}')">${ICONS[k]}${l}${k === 'enquiries' && dueEnqCount() ? `<em class="nbadge">${dueEnqCount()}</em>` : ''}</button>`).join('')}</nav>
     <div class="who"><div class="u"><div class="avatar" title="Sign out" onclick="if(matchMedia('(max-width:600px)').matches)openAccount()">${esc(me.name[0].toUpperCase())}</div><div><b>${esc(me.name)}</b><small>${me.role}</small><small class="wb" title="${esc(myBranchText())}">${esc(myBranchText())}</small></div></div>
       <button onclick="logout()">Sign out</button></div>`;
   if (tab === 'dashboard' && canSeeDashboard()) showDashboard();
   else if (tab === 'students') showStudents();
+  else if (tab === 'enquiries') showEnquiries();
   else if (tab === 'settings') showSettings();
   else if (tab === 'enroll') showAdd();
   else if (tab === 'payments') showPayments();
   else showList();
 }
-function go(t) { tab = t; render(); window.scrollTo(0, 0); }
+function go(t) { enrollFrom = null; tab = t; render(); window.scrollTo(0, 0); }
 // On phones the avatar opens a small sheet with the account and Sign out.
 function openAccount() {
   closeModal();

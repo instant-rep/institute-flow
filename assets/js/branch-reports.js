@@ -79,7 +79,7 @@ const REPORTS = {
 };
 async function showBranchReport() {
   const R = REPORTS[reportView];
-  setHead('Reports', 'Revenue counts to the student\'s branch on the day they paid, wherever the money was taken.', true);
+  setHead('Reports', R.sub || 'Revenue counts to the student\'s branch on the day they paid, wherever the money was taken.', true);
   const presets = [['month', 'This month'], ['last', 'Last month'], ['fy', 'This financial year'], ['lfy', 'Last financial year'], ['all', 'All time'], ['custom', 'Custom']];
   $('app').innerHTML = `${reportTabs()}
   <div class="card">

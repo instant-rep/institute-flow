@@ -21,6 +21,7 @@ from backend.config import pool
 from backend.routes.batches import list_batches_for, list_trainers_for
 from backend.routes.branches import clean, list_branches_for
 from backend.routes.company import company
+from backend.routes.enquiries import list_enquiries_for
 
 router = APIRouter()
 
@@ -214,7 +215,8 @@ def bootstrap(user: User = Depends(current_user)):
         trainers = list_trainers_for(conn)
         batches = list_batches_for(conn, user)
         firm = company(conn)
-    return {"company": firm, "courses": courses, "branches": branches, "students": students,
+        enquiries = list_enquiries_for(conn, user)
+    return {"enquiries": enquiries, "company": firm, "courses": courses, "branches": branches, "students": students,
             "my_branches": user.branches, "all_branches": all_branches, "trainers": trainers, "batches": batches}
 
 
