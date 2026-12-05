@@ -21,6 +21,7 @@ from backend.config import pool
 from backend.routes.batches import list_batches_for, list_trainers_for
 from backend.routes.branches import clean, list_branches_for
 from backend.routes.company import company
+from backend.routes.courses import list_courses_for
 from backend.routes.enquiries import list_enquiries_for
 
 router = APIRouter()
@@ -205,9 +206,7 @@ def bootstrap(user: User = Depends(current_user)):
     """Everything the screen needs in one call: courses, branches, and each student with
     their latest enrollment, its installment schedule and payment history."""
     with pool.connection() as conn:
-        courses = conn.execute(
-            "select id, name, default_fee from courses where active order by name"
-        ).fetchall()
+        courses = list_courses_for(conn)
         branches = list_branches_for(conn, user)
         students = load_students(conn, STUDENT_WHERE, user.scope())
         # Names of every branch, for showing where a student moved to or from.

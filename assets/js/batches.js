@@ -10,8 +10,10 @@ const batchesFor = (branch, course) => batchList().filter(b => b.active && b.bra
 const batchStudents = b => db.students.filter(s => s.batch === b.id && s.status === 'Active');
 const trainerOf = b => (trainerById(b.trainer) || {}).name || b.trainer_name || '';
 const seatsText = b => batchStudents(b).length + (b.seats ? ' / ' + b.seats : '');
-const courseNames = () => LIVE ? db.courses.map(c => c.name)
-  : [...new Set(['Full Stack Development', 'Data Analytics', 'Digital Marketing'].concat(db.students.map(s => s.course)))].sort();
+// Courses offered now (Settings > Courses). Turned-off ones stay on old students but aren't offered.
+const activeCourses = () => ((db && db.courses) || []).filter(c => c.active !== false);
+const courseNames = () => activeCourses().map(c => c.name).sort();
+const courseByName = n => ((db && db.courses) || []).find(c => c.name.toLowerCase() === String(n).trim().toLowerCase()) || null;
 // "Batch: Morning A · Mon to Fri, 7 to 9 AM · Trainer Arun T"
 function batchText(s) {
   const b = batchById(s.batch);
@@ -191,4 +193,60 @@ function batchReport(sc) {
        rows: unbatched.map(s => [{t: s.name, s: s.id}, bName(s), s.course, showDate(s.joined)]), empty: 'Every active student is in a batch.'}
     ]
   };
+}
+
+// ---------- Settings: courses ----------
+function courseCard() {
+  return `<div class="card" style="margin-bottom:18px"><div class="head" style="margin-bottom:12px"><h2 style="margin:0">Courses</h2>
+      <button class="primary sm" onclick="courseModal()">+ Add course</button></div>
+    <p class="muted" style="margin:-4px 0 12px">Offered on Enroll, Enquiries and Batches. The usual fee fills in the fee on Enroll; you can still change it for each student.</p>
+    <div id="colist"></div></div>`;
+}
+const courseStudents = c => db.students.filter(s => s.course === c.name && s.status === 'Active').length;
+function drawCourses() {
+  const el = $('colist'); if (!el) return;
+  const list = ((db && db.courses) || []).slice().sort((a, b) => (b.active !== false) - (a.active !== false) || a.name.localeCompare(b.name));
+  el.innerHTML = `<div class="tablewrap"><table>
+    <thead><tr><th>Course</th><th class="n">Usual fee</th><th class="n hm">Active students</th><th>Status</th><th class="n"></th></tr></thead><tbody>
+    ${list.map(c => `<tr><td class="wrap"><b style="font-weight:600">${esc(c.name)}</b></td>
+      <td class="n">${c.default_fee ? fmt(c.default_fee) : '-'}</td><td class="n hm">${courseStudents(c)}</td>
+      <td><span class="tag ${c.active !== false ? 'Active' : 'Left'}">${c.active !== false ? 'Offered' : 'Turned off'}</span></td>
+      <td class="n"><button class="sm" onclick="courseModal(${c.id})">Edit</button></td></tr>`).join('')
+      || '<tr><td colspan="5" class="empty">No courses yet. Add the courses you teach.</td></tr>'}
+    </tbody></table></div>`;
+}
+function courseModal(id) {
+  const c = id ? ((db && db.courses) || []).find(x => x.id === id) : null, n = c ? courseStudents(c) : 0;
+  openModal(`<h2>${c ? 'Edit ' + esc(c.name) : 'Add a course'}</h2>
+    <div class="muted">${c && n ? `${n} active student${n === 1 ? ' is' : 's are'} on this course. A new name shows on their profiles and reports too; their fees don't change.` : 'For example Data Analytics, Python, Tally.'}</div>
+    <div class="f"><label>Course name</label><input id="crn" value="${esc(c ? c.name : '')}" placeholder="e.g. Power BI"></div>
+    <div class="f"><label>Usual fee (₹, optional)</label><input id="crf" type="number" min="1" value="${c && c.default_fee ? Number(c.default_fee) : ''}" placeholder="e.g. 25000"></div>
+    ${c ? `<div class="f"><label>Status</label><select id="crs"><option value="1" ${c.active !== false ? 'selected' : ''}>Offered</option><option value="0" ${c.active !== false ? '' : 'selected'}>Turned off (no new students)</option></select></div>` : ''}
+    <div class="err" id="crerr"></div>
+    <div class="actions"><button onclick="closeModal()">Cancel</button><button class="primary" onclick="saveCourse(${c ? c.id : 0})">${c ? 'Save' : 'Add course'}</button></div>`);
+  $('crn').focus();
+}
+async function saveCourse(id) {
+  const name = $('crn').value.trim().replace(/\s+/g, ' '), fee = $('crf').value ? Number($('crf').value) : null, err = $('crerr');
+  const active = id ? $('crs').value === '1' : true;
+  if (name.length < 2) { err.textContent = 'Enter the course name.'; return; }
+  if (fee !== null && !(fee > 0)) { err.textContent = 'The usual fee must be more than 0, or leave it empty.'; return; }
+  const same = courseByName(name);
+  if (same && same.id !== id) { err.textContent = 'Another course already has that name.'; return; }
+  const body = {name, default_fee: fee, active};
+  if (LIVE) {
+    try { await liveSave(event.target, err, () => id ? api('/courses/' + id, body, 'PUT') : api('/courses', body)); } catch (e) { return; }
+  } else {
+    const c = id ? db.courses.find(x => x.id === id) : null;
+    if (c) {
+      const old = c.name;
+      Object.assign(c, body);
+      // A course's students show its current name, as they do in live mode.
+      db.students.forEach(s => { if (s.course === old) s.course = name; });
+      (db.batches || []).forEach(b => { if (b.course === old) b.course = name; });
+      (db.enquiries || []).forEach(q => { if (q.course === old) q.course = name; });
+    } else db.courses.push({id: Math.max(0, ...db.courses.map(x => x.id)) + 1, ...body});
+    save();
+  }
+  closeModal(); showSettings();
 }
