@@ -210,7 +210,7 @@ function prefillFromEnquiry() {
   $('n').value = q.name; $('sphone').value = q.phone; $('em').value = q.email || '';
   if (q.course) $('co').value = q.course;
   if ($('eb')) $('eb').value = String(q.branch);
-  if (q.course && LIVE) { const c = db.courses.find(x => x.name === q.course); if (c && c.default_fee && !$('tf').value) $('tf').value = Number(c.default_fee); }
+  if (q.course) fillCourseFee();
   $('enqnote').innerHTML = `<div class="hint" style="margin-bottom:14px">Enrolling <b>${esc(q.name)}</b> from their enquiry. Saving marks the enquiry as Joined.
     <a href="#" onclick="enrollFrom=null;showAdd();return false">Start blank instead</a></div>`;
   fillEnrollBatches(); drawPreview();

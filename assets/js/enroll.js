@@ -1,8 +1,7 @@
 // Enroll tab.
 function showAdd() {
   setHead('Enroll student', 'Add a new student and set up the fee installments.');
-  const courses = LIVE ? db.courses.map(c => c.name)
-    : [...new Set(['Full Stack Development', 'Data Analytics', 'Digital Marketing'].concat(db.students.map(s => s.course)))];
+  const courses = courseNames();
   $('app').innerHTML = `
   <div class="split">
     <div class="card">
@@ -14,7 +13,7 @@ function showAdd() {
         <div class="s2"><label>Email (Gmail)</label><input id="em" type="email" placeholder="e.g. ravi@gmail.com"></div>
         ${enrollBranchField()}
         <div class="sec">Course and fees</div>
-        <div class="s2"><label>Course</label><input id="co" list="courses" placeholder="Choose or type a course" oninput="fillEnrollBatches()">
+        <div class="s2"><label>Course</label><input id="co" list="courses" placeholder="Choose or type a course" oninput="fillEnrollBatches();fillCourseFee()">
           <datalist id="courses">${courses.map(c => `<option value="${esc(c)}">`).join('')}</datalist></div>
         <div class="s2"><label>Total fee (₹)</label><input id="tf" type="number" min="1" placeholder="e.g. 60000" oninput="drawPreview()"></div>
         <div class="s2"><label>Discount (₹, optional)</label><input id="dc" type="number" min="0" placeholder="0" oninput="drawPreview()"><span class="help">Comes off the total fee</span></div>
@@ -33,6 +32,11 @@ function showAdd() {
 }
 // Branches a new student can join: active ones this login works at.
 const enrollBranches = () => branchList().filter(b => b.active);
+// Picking a course fills in its usual fee when the fee box is empty.
+function fillCourseFee() {
+  const c = courseByName($('co').value);
+  if (c && c.default_fee && !$('tf').value) { $('tf').value = Number(c.default_fee); drawPreview(); }
+}
 function enrollBranchField() {
   const list = enrollBranches();
   if (list.length <= 1) return list.length ? `<div class="s2"><label>Branch</label><input value="${esc(list[0].name)}" disabled></div>` : '';
@@ -77,7 +81,8 @@ function saveStudent() {
   if (LIVE) {
     const btn = event.target;
     liveSave(btn, $('err'), async () => {
-      let c = db.courses.find(x => x.name.toLowerCase() === course.toLowerCase());
+      let c = courseByName(course);
+      if (c && !c.active) throw new Error(c.name + ' is turned off. Turn it on in Settings > Courses, or pick another course.');
       if (!c) {
         if (!canDeactivate()) throw new Error('That course is not in the list. Ask the owner or a manager to add it.');
         c = await api('/courses', {name: course, default_fee: total});
@@ -87,7 +92,11 @@ function saveStudent() {
     }).then(r => { enrollFrom = null; tab = 'students'; render(); showDetail('STU-' + String(r.student_id).padStart(4, '0')); }, () => {});
     return;
   }
-  const s = newStudent(name, $('sphone').value.trim(), course, r2(total - discount), terms, Number($('iv').value), jd, branch);
+  const known = courseByName(course);
+  if (known && !known.active) { $('err').textContent = known.name + ' is turned off. Turn it on in Settings > Courses, or pick another course.'; return; }
+  if (!known && !canDeactivate()) { $('err').textContent = 'That course is not in the list. Ask the owner or a manager to add it.'; return; }
+  if (!known) db.courses.push({id: Math.max(0, ...db.courses.map(c => c.id)) + 1, name: course, default_fee: total, active: true});
+  const s = newStudent(name, $('sphone').value.trim(), known ? known.name : course, r2(total - discount), terms, Number($('iv').value), jd, branch);
   if (discount) { s.discount = discount; s.discountReason = dreason; }
   s.email = email; s.batch = batch; db.students.push(s); markEnquiryJoined(s.id); save(); tab = 'students'; render(); showDetail(s.id);
 }

@@ -55,11 +55,12 @@ function showSettings() {
       <button class="primary sm" onclick="downloadBackup(this)">Download backup</button></div>
     <p class="muted" style="margin:0">Saves every record (students, fees, payments, receipts, refunds, branches, batches, logins' names and roles) to one file. Download it once a week and keep it in Google Drive or a pen drive. Passwords are never included.</p>
     <div id="bkmsg"></div></div>` : ''}
+  ${canManageUsers() ? courseCard() : ''}
   ${canManageUsers() ? batchCards() : ''}
   ${canManageUsers() ? `<div class="card"><div class="head" style="margin-bottom:12px"><h2 style="margin:0">Who can sign in</h2></div>
     <div id="ulist"><div class="empty">Loading...</div></div></div>` : ''}`;
   if (isOwner()) drawBranches();
-  if (canManageUsers()) { drawBatches(); drawTrainers(); drawUsers(); }
+  if (canManageUsers()) { drawCourses(); drawBatches(); drawTrainers(); drawUsers(); }
 }
 async function drawUsers() {
   try { await fetchUsers(); } catch (e) { if ($('ulist')) $('ulist').innerHTML = `<div class="err">${esc(e.message)}</div>`; return; }

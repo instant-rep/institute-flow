@@ -64,6 +64,13 @@ function demoEnquiries() {
 function upgradeDemo() {
   if (db && !db.trainers) { demoBatches(); save(); }
   if (db && !db.enquiries) { demoEnquiries(); save(); }
+  // Course list (like the live courses table), built from the courses already in use.
+  if (db && !db.courses) {
+    const fees = {'Full Stack Development': 60000, 'Data Analytics': 45000, 'Digital Marketing': 30000};
+    db.courses = [...new Set(Object.keys(fees).concat(db.students.map(s => s.course)))].sort()
+      .map((name, i) => ({id: i + 1, name, default_fee: fees[name] || null, active: true}));
+    save();
+  }
   // Company details and GSTIN on each receipt (like migration 006 on the live database).
   if (db && !db.company) {
     db.company = {...COMPANY_START};
