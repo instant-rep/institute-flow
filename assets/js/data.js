@@ -41,6 +41,7 @@ function seed() {
   pay(e, 15000, 'UPI', e.joined);
   db.students.push(a, b, c, d, e);
   demoBatches(); b.batch = 1; e.batch = 1;
+  demoEnquiries();
   save();
 }
 // A sample trainer and batch for the demo.
@@ -48,9 +49,21 @@ function demoBatches() {
   db.trainers = [{id: 1, name: 'Arun T', phone: '98400 11223', email: '', skills: 'Python, SQL, Power BI', active: true}];
   db.batches = [{id: 1, name: 'Data Analytics evening', branch: 2, course: 'Data Analytics', trainer: 1, timing: 'Mon to Fri, 6 to 8 PM', start_date: null, seats: 20, active: true}];
 }
+// Sample enquiries for the demo.
+function demoEnquiries() {
+  const t = today(), n = (note, d, by) => ({note, follow: d, at: addDays(t, -2) + 'T10:00:00', by});
+  db.enquiries = [
+    {id: 1, name: 'Priya S', phone: '98400 55123', email: '', course: 'Data Analytics', branch: 1, source: 'Walk-in', status: 'Follow-up', follow: t,
+     student: null, by: 'staff', created: addDays(t, -2), notes: [n('Wants a weekend batch. Will decide after talking to parents.', t, 'staff')]},
+    {id: 2, name: 'Arjun K', phone: '90031 22456', email: 'arjun.k@gmail.com', course: 'Full Stack Development', branch: 1, source: 'Instagram/Facebook', status: 'New',
+     follow: addDays(t, 3), student: null, by: 'manager', created: t, notes: []},
+    {id: 3, name: 'Divya R', phone: '97899 01234', email: '', course: '', branch: 2, source: 'Phone call', status: 'Not interested', follow: null,
+     student: null, by: 'manager', created: addDays(t, -9), notes: [n('Fees too high for now.', null, 'manager')]}];
+}
 // Demo data saved before branches existed: everyone goes to the first branch.
 function upgradeDemo() {
   if (db && !db.trainers) { demoBatches(); save(); }
+  if (db && !db.enquiries) { demoEnquiries(); save(); }
   // Company details and GSTIN on each receipt (like migration 006 on the live database).
   if (db && !db.company) {
     db.company = {...COMPANY_START};

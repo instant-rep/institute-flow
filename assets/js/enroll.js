@@ -6,6 +6,7 @@ function showAdd() {
   $('app').innerHTML = `
   <div class="split">
     <div class="card">
+      <div id="enqnote"></div>
       <div class="fgrid">
         <div class="sec">Student details</div>
         <div class="s2"><label>Student name</label><input id="n" placeholder="e.g. Ravi Kumar"></div>
@@ -24,7 +25,7 @@ function showAdd() {
         <div class="s2"><label>Joining date</label><input id="jd" type="date" value="${today()}" onchange="drawPreview()"><span class="help">Can be a future date. First installment is due on this date</span></div>
       </div>
       <div class="err" id="err"></div>
-      <div class="actions"><button class="primary" onclick="saveStudent()">Save student</button><button onclick="showAdd()">Clear</button></div>
+      <div class="actions"><button class="primary" onclick="saveStudent()">Save student</button><button onclick="enrollFrom=null;showAdd()">Clear</button></div>
     </div>
     <div class="card prevcard"><h2>Installment preview</h2><div id="prev"></div></div>
   </div>`;
@@ -82,11 +83,11 @@ function saveStudent() {
         c = await api('/courses', {name: course, default_fee: total});
       }
       return api('/enroll', {name, phone: $('sphone').value.trim() || null, email: email || null, course_id: c.id,
-        total_fee: total, discount, discount_reason: discount ? dreason : null, installments: terms, months_between: Number($('iv').value), start_date: jd, branch_id: branch, batch_id: batch});
-    }).then(r => { tab = 'students'; render(); showDetail('STU-' + String(r.student_id).padStart(4, '0')); }, () => {});
+        total_fee: total, discount, discount_reason: discount ? dreason : null, installments: terms, months_between: Number($('iv').value), start_date: jd, branch_id: branch, batch_id: batch, enquiry_id: enrollFrom});
+    }).then(r => { enrollFrom = null; tab = 'students'; render(); showDetail('STU-' + String(r.student_id).padStart(4, '0')); }, () => {});
     return;
   }
   const s = newStudent(name, $('sphone').value.trim(), course, r2(total - discount), terms, Number($('iv').value), jd, branch);
   if (discount) { s.discount = discount; s.discountReason = dreason; }
-  s.email = email; s.batch = batch; db.students.push(s); save(); tab = 'students'; render(); showDetail(s.id);
+  s.email = email; s.batch = batch; db.students.push(s); markEnquiryJoined(s.id); save(); tab = 'students'; render(); showDetail(s.id);
 }
